@@ -1,0 +1,111 @@
+// src/ws/mockClient.ts
+import type { IWsClient } from "@/ws/client";
+import { C2S, S2C, type MatchCount, type GameStartPayload, type PlayerBrief, type SeatMap } from "@/ws/events";
+
+export class MockWsClient implements IWsClient {
+  private connected = false;
+  private handlers = new Map<string, Set<(data?: any) => void>>();
+
+  connect(_url: string) {
+    this.connected = true;
+    setTimeout(() => this.emit("open"), 50);
+  }
+
+  disconnect() {
+    this.connected = false;
+    this.emit("close");
+  }
+
+  isConnected() {
+    return this.connected;
+  }
+
+  send(event: any, data?: any) {
+    if (!this.connected) return;
+
+    if (event === C2S.AUTH) {
+      // token 校验模拟
+      setTimeout(() => this.emit(S2C.AUTH_OK, { userId: "mock-user" }), 80);
+      return;
+    }
+
+    if (event === C2S.JOIN_MATCH) {
+      const total = (data?.count ?? 4) as MatchCount;
+      this.mockMatch(total);
+      return;
+    }
+
+    if (event === C2S.CANCEL_MATCH) {
+      // 简化：不做复杂队列，直接告知归零
+      this.emit(S2C.MATCH_UPDATE, { progress: 0, total: 0 });
+      return;
+    }
+
+    if (event === C2S.JOIN_ROOM) {
+      const roomId = data?.roomId ?? "mock-room";
+      const payload = this.buildRoomState(roomId);
+      setTimeout(() => this.emit(S2C.ROOM_STATE, payload), 100);
+      return;
+    }
+
+    if (event === C2S.PING) {
+      this.emit(S2C.PONG, { ts: Date.now() });
+      return;
+    }
+  }
+
+  on(event: any, handler: (data?: any) => void) {
+    if (!this.handlers.has(event)) this.handlers.set(event, new Set());
+    this.handlers.get(event)!.add(handler);
+  }
+
+  off(event: any, handler: (data?: any) => void) {
+    this.handlers.get(event)?.delete(handler);
+  }
+
+  private emit(event: string, data?: any) {
+    this.handlers.get(event)?.forEach((h) => h(data));
+  }
+
+  private mockMatch(total: MatchCount) {
+    let progress = 1;
+    this.emit(S2C.MATCH_UPDATE, { progress, total });
+
+    const timer = window.setInterval(() => {
+      progress++;
+      this.emit(S2C.MATCH_UPDATE, { progress: Math.min(progress, total), total });
+
+      if (progress >= total) {
+        window.clearInterval(timer);
+        const start = this.buildGameStart();
+        this.emit(S2C.GAME_START, start);
+      }
+    }, 700);
+  }
+
+  private buildGameStart(): GameStartPayload {
+    const roomId = `mock-${Date.now()}`;
+
+    const players: PlayerBrief[] = [
+      { id: "p1", name: "你" },
+      { id: "p2", name: "玩家2" },
+      { id: "p3", name: "玩家3" },
+      { id: "p4", name: "玩家4" },
+    ];
+
+    const seatMap: SeatMap = {
+      bottom: "p1",
+      left: "p2",
+      top: "p3",
+      right: "p4",
+    };
+
+    return { roomId, players, seatMap };
+  }
+
+  private buildRoomState(roomId: string) {
+    // 与 GAME_START 保持一致：后期后端可在 join_room 返回完整状态
+    const start = this.buildGameStart();
+    return { roomId, players: start.players, seatMap: start.seatMap };
+  }
+}
