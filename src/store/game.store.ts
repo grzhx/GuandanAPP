@@ -1,7 +1,7 @@
 // src/store/game.store.ts
 import { defineStore } from "pinia";
 import type { PlayerBrief, SeatMap } from "@/ws/events";
-
+import { arrangeHand } from "@/utils/handArrange";
 export type Suit = "S" | "H" | "D" | "C" | "J"; // J=Joker
 export type Rank =
   | "A" | "K" | "Q" | "J" | "10" | "9" | "8" | "7" | "6" | "5" | "4" | "3" | "2"
@@ -18,14 +18,16 @@ export const useGameStore = defineStore("game", {
     roomId: "" as string,
     players: [] as PlayerBrief[],
     seatMap: {} as SeatMap,
-
-    // ===== 第4部分：静态手牌 + 选牌交互 =====
+    levelRank: "2" as Exclude<Rank, "BJ" | "RJ">,//默认级牌为2，后续由后端指定
+   //：静态手牌 + 选牌交互 
     handCards: [] as Card[],
     selectedIds: [] as string[],
     lastSelectedIndex: null as number | null,
   }),
 
   getters: {
+   
+    arrangedHand: (s) => arrangeHand(s.handCards, s.levelRank),
     seatToPlayer: (s) => (seat: keyof SeatMap) => {
       const pid = s.seatMap?.[seat];
       return s.players.find((p) => p.id === pid);
@@ -40,6 +42,10 @@ export const useGameStore = defineStore("game", {
   },
 
   actions: {
+    setLevelRank(r: Exclude<Rank, "BJ" | "RJ">) {
+  this.levelRank = r;
+   },
+
     enterRoom(roomId: string) {
       this.roomId = roomId;
     },

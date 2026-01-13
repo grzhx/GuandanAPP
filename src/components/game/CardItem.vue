@@ -1,5 +1,6 @@
 <template>
   <div class="card" :class="{ selected }">
+    <div v-if="level" class="level-mark"></div>
     <div class="corner" :class="{ red: isRed }">
       <div class="rank">{{ rankText }}</div>
       <div class="suit">{{ suitText }}</div>
@@ -18,7 +19,9 @@ import type { Card } from "@/store/game.store";
 const props = defineProps<{
   card: Card;
   selected: boolean;
+  level?: boolean; // 检查是否为级牌
 }>();
+
 
 const isRed = computed(() => props.card.suit === "H" || props.card.suit === "D" || props.card.rank === "RJ");
 
@@ -41,6 +44,26 @@ const rankText = computed(() => {
 </script>
 
 <style scoped>
+  .level-mark{
+  position:absolute;
+  left:6px;
+  top:6px;
+  width:18px;
+  height:18px;
+}
+.level-mark::before{
+  content:"";
+  position:absolute;
+  left:0;
+  top:8px;
+  width:18px;
+  height:2px;
+  background: rgba(0,0,0,0.55);
+  transform: rotate(-35deg);
+  border-radius: 2px;
+}
+/* 标识级牌 */
+
 .card {
   width: 72px;
   height: 104px;
