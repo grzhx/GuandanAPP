@@ -64,6 +64,7 @@ import HandCards from "@/components/game/HandCards.vue";
 import { useGameStore } from "@/store/game.store";
 import { useMatchmaking } from "@/composables/useMatchmaking";
 import type { Suit } from "@/store/game.store";
+import { playGameSound } from "@/utils/sound";
 
 const route = useRoute();
 const router = useRouter();
@@ -85,10 +86,14 @@ function back() {
 
 function clearSel() {
   gameStore.clearSelection();
+  // 清空选择给一个轻微提示音
+  playGameSound("select");
 }
 
 function onToggle(payload: { id: string; index: number; ev: MouseEvent }) {
   gameStore.toggleSelect(payload.id, payload.index, payload.ev);
+  // 选牌音效
+  playGameSound("select");
 }
 
 function seatName(seat: "top" | "left" | "right" | "bottom") {
@@ -106,12 +111,15 @@ function suitText(suit: Suit) {
 
 // 按钮仅做占位反馈（后续增量再接逻辑）
 function onHint() {
+  playGameSound("hint");
   ElMessage.info("提示（占位）");
 }
 function onPass() {
+  playGameSound("pass");
   ElMessage.info("不要（占位）");
 }
 function onPlay() {
+  playGameSound("play");
   ElMessage.success("出牌（占位，无逻辑）");
 }
 </script>
