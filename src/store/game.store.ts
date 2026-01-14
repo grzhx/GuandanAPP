@@ -2,13 +2,14 @@
 import { defineStore } from "pinia";
 import type { PlayerBrief, SeatMap } from "@/ws/events";
 import { arrangeHand } from "@/utils/handArrange";
+
 export type Suit = "S" | "H" | "D" | "C" | "J"; // J=Joker
 export type Rank =
-  | "A" | "K" | "Q" | "J" | "10" | "9" | "8" | "7" | "6" | "5" | "4" | "3" | "2"
-  | "BJ" | "RJ"; // Black/Red Joker
+    | "A" | "K" | "Q" | "J" | "10" | "9" | "8" | "7" | "6" | "5" | "4" | "3" | "2"
+    | "BJ" | "RJ"; // Black/Red Joker
 
 export interface Card {
-  id: string;     // 唯一ID（后端下发时也建议给）
+  id: string;     // 唯一ID
   suit: Suit;
   rank: Rank;
 }
@@ -18,16 +19,18 @@ export const useGameStore = defineStore("game", {
     roomId: "" as string,
     players: [] as PlayerBrief[],
     seatMap: {} as SeatMap,
-    levelRank: "2" as Exclude<Rank, "BJ" | "RJ">,//默认级牌为2，后续由后端指定
-   //：静态手牌 + 选牌交互 
+    levelRank: "2" as Exclude<Rank, "BJ" | "RJ">, // 默认级牌为2
+
+    // 手牌数据
     handCards: [] as Card[],
     selectedIds: [] as string[],
     lastSelectedIndex: null as number | null,
   }),
 
   getters: {
-   
+    // 返回结构：{ columns, flat, indexMap }
     arrangedHand: (s) => arrangeHand(s.handCards, s.levelRank),
+
     seatToPlayer: (s) => (seat: keyof SeatMap) => {
       const pid = s.seatMap?.[seat];
       return s.players.find((p) => p.id === pid);
@@ -43,8 +46,8 @@ export const useGameStore = defineStore("game", {
 
   actions: {
     setLevelRank(r: Exclude<Rank, "BJ" | "RJ">) {
-  this.levelRank = r;
-   },
+      this.levelRank = r;
+    },
 
     enterRoom(roomId: string) {
       this.roomId = roomId;
@@ -65,7 +68,6 @@ export const useGameStore = defineStore("game", {
       this.lastSelectedIndex = null;
     },
 
-    // ===== 预留：后端以后下发手牌，直接用这个写入 =====
     setHandCards(cards: Card[]) {
       this.handCards = cards || [];
       // 防止选中ID失效
@@ -79,37 +81,52 @@ export const useGameStore = defineStore("game", {
       this.lastSelectedIndex = null;
     },
 
-    // 选牌交互：支持 shift 连选范围；ctrl/meta 叠加范围
+    // 【关键】批量设置选中ID（用于框选）
+    setSelectedIds(ids: string[]) {
+      this.selectedIds = ids;
+    },
+
+    // 选牌交互
     toggleSelect(cardId: string, index: number, e?: MouseEvent) {
       const current = new Set(this.selectedIds);
-
       const shift = !!e?.shiftKey;
       const ctrl = !!(e?.ctrlKey || e?.metaKey);
 
       if (shift && this.lastSelectedIndex !== null) {
+        // Shift 连选逻辑：基于 arrangedHand.flat 的顺序
+        const flatCards = this.arrangedHand.flat;
         const a = Math.min(this.lastSelectedIndex, index);
         const b = Math.max(this.lastSelectedIndex, index);
-        const rangeIds = this.handCards.slice(a, b + 1).map((c) => c.id);
+
+        const rangeIds = flatCards.slice(a, b + 1).map((c) => c.id);
 
         if (ctrl) {
-          // ctrl/meta + shift：叠加范围
           rangeIds.forEach((id) => current.add(id));
         } else {
-          // 只按 shift：用范围替换当前选择
           current.clear();
           rangeIds.forEach((id) => current.add(id));
         }
       } else {
-        // 普通点击：单张切换
-        if (current.has(cardId)) current.delete(cardId);
-        else current.add(cardId);
+        // 普通点击 / Ctrl 点击
+        if (ctrl) {
+          if (current.has(cardId)) current.delete(cardId);
+          else current.add(cardId);
+        } else {
+          // 普通点击：只选中这一张（除非它已经是唯一选中且你想点击取消，这里采用标准逻辑：点一张就只选它）
+          if (current.has(cardId) && current.size === 1) {
+            current.clear();
+          } else {
+            current.clear();
+            current.add(cardId);
+          }
+        }
       }
 
       this.selectedIds = Array.from(current);
       this.lastSelectedIndex = index;
     },
 
-    // ===== 当前阶段：Mock 一手牌（掼蛋常见每人 27 张）=====
+    // Mock 数据
     initMockHand() {
       if (this.handCards.length > 0) return;
 
@@ -124,13 +141,11 @@ export const useGameStore = defineStore("game", {
         ["S", "2"], ["H", "2"],
       ];
 
-      const cards: Card[] = sample.map(([suit, rank], i) => ({
+      this.handCards = sample.map(([suit, rank], i) => ({
         id: `mock-${suit}-${rank}-${i}`,
         suit,
         rank,
       }));
-
-      this.handCards = cards;
     },
   },
 });

@@ -19,9 +19,8 @@ import type { Card } from "@/store/game.store";
 const props = defineProps<{
   card: Card;
   selected: boolean;
-  level?: boolean; // 检查是否为级牌
+  level?: boolean;
 }>();
-
 
 const isRed = computed(() => props.card.suit === "H" || props.card.suit === "D" || props.card.rank === "RJ");
 
@@ -44,25 +43,24 @@ const rankText = computed(() => {
 </script>
 
 <style scoped>
-  .level-mark{
-  position:absolute;
-  left:6px;
-  top:6px;
-  width:18px;
-  height:18px;
+.level-mark {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 18px;
+  height: 18px;
 }
-.level-mark::before{
-  content:"";
-  position:absolute;
-  left:0;
-  top:8px;
-  width:18px;
-  height:2px;
+.level-mark::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 18px;
+  height: 2px;
   background: rgba(0,0,0,0.55);
   transform: rotate(-35deg);
   border-radius: 2px;
 }
-/* 标识级牌 */
 
 .card {
   width: 72px;
@@ -72,7 +70,11 @@ const rankText = computed(() => {
   border: 1px solid #00000020;
   box-shadow: 0 6px 14px #00000012;
   position: relative;
+
+  /* 增强防选中兼容性 */
   user-select: none;
+  -webkit-user-select: none;
+
   transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
 }
 
