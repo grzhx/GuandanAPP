@@ -1,9 +1,17 @@
 // src/api/http.ts
+// src/api/http.ts
 import axios, { AxiosError } from "axios";
 import { getToken, clearToken } from "@/utils/storage";
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+// ✅ 没配就直接报错，避免悄悄走 /api
+if (!API_BASE_URL) {
+  throw new Error("VITE_API_BASE_URL 未配置，请在 .env.development 设置为 http://10.29.2.53:端口");
+}
+
 export const http = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
+  baseURL: API_BASE_URL,
   timeout: 15000,
 });
 

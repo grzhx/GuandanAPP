@@ -7,20 +7,55 @@ export const C2S = {
   CANCEL_MATCH: "cancel_match", // {}
   JOIN_ROOM: "join_room",       // { roomId }
   PLAY_CARDS: "play_cards",     // { roomId, cards }
-  PING: "ping",                 // { ts }
+  PING: "ping",    
+  READY_STATE: "ready_state",
+  GET_DATA: "get_data",
+  PASS: "pass",             // { ts }
 } as const;
 
 // ===== Server -> Client (S2C) =====
+// ===== Server -> Client (S2C) =====
 export const S2C = {
-  AUTH_OK: "auth_ok",           // { userId }
-  AUTH_FAIL: "auth_fail",       // { message }
-  MATCH_UPDATE: "match_update", // { progress, total }
-  GAME_START: "game_start",     // { roomId, players, seatMap }
-  ROOM_STATE: "room_state",     // { roomId, players, seatMap }
-  PLAYED: "played",             // { roomId, playerId, cards }
-  PONG: "pong",                 // { ts }
-  ERROR: "error",               // { message }
+  PLAYED:"palyed",
+  AUTH_OK: "auth_ok",
+  AUTH_FAIL: "auth_fail",
+  MATCH_UPDATE: "match_update",
+  GAME_START: "game_start",
+  ROOM_STATE: "room_state",
+  ROOM_TOKEN: "room_token",   // ✅ 新增：创建房间后返回 token
+  PONG: "pong",
+  ERROR: "error",
+  GAME_STATE: "game_state", // 后端 JSON: { game_state:true }
 } as const;
+
+// ✅ 新增：房间类型
+export type RoomType = "MULTIPLE" | "SINGLE";
+
+// ✅ 新增：创建/加入房间请求（放在 data 里发给后端）
+export interface RoomJoinCreateRequest {
+  roomId: string;        // "" 创建；"ABC123" 加入
+  type: RoomType;        // MULTIPLE / SINGLE
+  username: string;
+  level?: number;        // SINGLE 才需要
+}
+
+// ✅ 新增：创建响应
+export interface RoomTokenPayload {
+  token: string;
+}
+
+// ✅ 新增：后端广播的房间信息结构（按你给的接口）
+export interface RoomInfoBroadcast {
+  roomId: string;
+  hostId: number;
+  players: Array<{
+    seat: number;   // 0-3
+    uid: number;    // 0 表示空位
+    ready: boolean;
+    online: boolean;
+  }>;
+}
+
 
 export type C2SEvent = typeof C2S[keyof typeof C2S];
 export type S2CEvent = typeof S2C[keyof typeof S2C];

@@ -1,8 +1,7 @@
 // src/store/user.store.ts
+import { loginApi, registerApi, type LoginRequest, type RegisterRequest } from "@/api/auth.api";
 import { defineStore } from "pinia";
 import { clearToken, getToken, setToken } from "@/utils/storage";
-import { loginApi, type LoginRequest } from "@/api/auth.api";
-
 export interface UserInfo {
   id?: string | number;
   username?: string;
@@ -23,24 +22,37 @@ export const useUserStore = defineStore("user", {
     loadFromStorage() {
       this.token = getToken();
     },
+async register(payload: RegisterRequest) {
+  // 这里复用 loggingIn 也行，你也可以加一个 registering 字段
+  this.loggingIn = true;
+  try {
+    const data = await registerApi(payload);
 
-    async login(payload: LoginRequest) {
-      this.loggingIn = true;
-      try {
-        const data = await loginApi(payload);
-        this.token = data.token;
-        setToken(data.token);
+    // ✅ 注册成功后直接登录
+    this.token = data.username;
+    setToken(data.username);
 
-        // 有些后端不返回 user，这里兼容一下
-        if (data.user) {
-          this.user = data.user;
-        } else {
-          this.user = { username: payload.username };
-        }
-      } finally {
-        this.loggingIn = false;
-      }
-    },
+    this.user = { username: data.username };
+  } finally {
+    this.loggingIn = false;
+  }
+},
+
+   async login(payload: LoginRequest) {
+  this.loggingIn = true;
+  try {
+    const data = await loginApi(payload);
+
+    // ✅ 后端不发 token：用 username 当作本地 token（仅用于前端登录态/路由守卫）
+    this.token = data.username;
+    setToken(data.username);
+
+    this.user = { username: data.username };
+  } finally {
+    this.loggingIn = false;
+  }
+},
+
 
     logout() {
       this.token = "";

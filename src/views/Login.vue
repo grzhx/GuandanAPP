@@ -170,7 +170,7 @@ async function submitLogin() {
       const redirect = (route.query.redirect as string) || "/lobby";
       router.replace(redirect);
     } catch (e: any) {
-      loginErr.value = e?.response?.data?.message || e?.message || "登录失败";
+      loginErr.value = e?.response?.data?.error || e?.message || "登录失败";
     }
   });
 }
@@ -199,12 +199,27 @@ const regRules: FormRules = {
 };
 
 async function submitRegister() {
-  await regRef.value?.validate((ok) => {
+  await regRef.value?.validate(async (ok) => {
     if (!ok) return;
-    ElMessage.info("注册接口待后端提供：当前仅完成界面与校验占位");
-    registerVisible.value = false;
+
+    try {
+      await userStore.register({
+        username: regForm.username,
+        password: regForm.password,
+        confirmation: regForm.confirm, // ✅ 对齐后端字段 confirmation
+      });
+
+      ElMessage.success("注册成功");
+      registerVisible.value = false;
+
+      const redirect = (route.query.redirect as string) || "/lobby";
+      router.replace(redirect);
+    } catch (e: any) {
+      ElMessage.error(e?.response?.data?.error || e?.message || "注册失败");
+    }
   });
 }
+
 </script>
 
 <style scoped>

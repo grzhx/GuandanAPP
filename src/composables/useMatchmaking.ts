@@ -4,6 +4,8 @@ import { C2S } from "@/ws/events";
 import type { Card } from "@/store/game.store";
 import { useLobbyStore } from "@/store/lobby.store";
 import { getToken } from "@/utils/storage";
+import { useUserStore } from "@/store/user.store";
+import type { RoomType } from "@/ws/events";
 
 export function useMatchmaking() {
   const lobbyStore = useLobbyStore();
@@ -14,8 +16,8 @@ export function useMatchmaking() {
     }
 
     // 预留：后端可在 WS 连接后需要 AUTH
-    const token = getToken();
-    if (token) wsClient.send(C2S.AUTH, { token });
+    // const token = getToken();
+    // if (token) wsClient.send(C2S.AUTH, { token });
   }
 
   function startMatch(count: 1 | 2 | 3 | 4) {
@@ -29,18 +31,48 @@ export function useMatchmaking() {
     lobbyStore.cancelMatch();
   }
 
-  function joinRoom(roomId: string) {
-    ensureConnected();
-    wsClient.send(C2S.JOIN_ROOM, { roomId });
-  }
+  function joinRoom(
+  roomId: string,
+  opts: { type: RoomType; username: string; level?: number }
+) {
+  ensureConnected();
+  const payload: any = {
+    roomId,              // "" 创建；"ABC123" 加入
+    type: opts.type,     // MULTIPLE / SINGLE
+    username: opts.username,
+  };
+  if (opts.type === "SINGLE") payload.level = opts.level ?? 2;
 
-  function playCards(roomId: string, cards: Card[]) {
-    ensureConnected();
-    wsClient.send(C2S.PLAY_CARDS, {
-      roomId,
-      cards: cards.map((c) => ({ id: c.id, suit: c.suit, rank: c.rank })),
-    });
-  }
+  wsClient.send(C2S.JOIN_ROOM, payload);
+}
+
+ function toBackendCard(c: Card) {
+  const colorMap: Record<string, string> = {
+    S: "Spade",
+    H: "Heart",
+    D: "Diamond",
+    C: "Club",
+    J: "Joker",
+  };
+
+  const numberMap: Record<string, number> = {
+    A: 1, K: 13, Q: 12, J: 11,
+    "10": 10, "9": 9, "8": 8, "7": 7, "6": 6, "5": 5, "4": 4, "3": 3,
+    "2": 14,
+    BJ: 15,
+    RJ: 16,
+  };
+
+  return { color: colorMap[c.suit], number: numberMap[c.rank] };
+}
+
+function playCards(cards: Card[]) {
+  ensureConnected();
+  wsClient.send(C2S.PLAY_CARDS, {
+    cards: cards.map(toBackendCard),
+  });
+}
+
 
   return { startMatch, cancelMatch, joinRoom, playCards, ensureConnected };
 }

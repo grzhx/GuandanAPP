@@ -5,21 +5,31 @@ export interface LoginRequest {
   password: string;
 }
 
-export interface LoginResponse {
-  token: string;
-  user?: { id: string | number; username: string; nickname?: string };
+export interface RegisterRequest {
+  username: string;
+  password: string;
+  confirmation: string; // ✅ 后端字段名就是 confirmation
 }
 
-export async function loginApi(payload: LoginRequest): Promise<LoginResponse> {
-  // ✅ 开发阶段：后端未接好时先 mock，保证主链路可跑
-  if (import.meta.env.DEV) {
-    return {
-      token: `mock-token-${Date.now()}`,
-      user: { id: payload.username, username: payload.username },
-    };
-  }
+interface AuthResponse {
+  username?: string;
+  error?: string;
+}
 
-  // 上线/联调阶段：走真实接口
-  const res = await http.post<LoginResponse>("/user/login", payload);
-  return res.data;
+function ensureOk(res: AuthResponse, fallbackMsg: string) {
+  if (res?.error) throw new Error(res.error);
+  if (!res?.username) throw new Error(fallbackMsg);
+  return res.username;
+}
+
+export async function loginApi(payload: LoginRequest): Promise<{ username: string }> {
+  const res = await http.post("/login", payload);
+  const username = ensureOk(res.data, "登录失败");
+  return { username };
+}
+
+export async function registerApi(payload: RegisterRequest): Promise<{ username: string }> {
+  const res = await http.post("/register", payload);
+  const username = ensureOk(res.data, "注册失败");
+  return { username };
 }

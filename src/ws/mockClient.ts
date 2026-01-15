@@ -42,11 +42,61 @@ export class MockWsClient implements IWsClient {
     }
 
     if (event === C2S.JOIN_ROOM) {
-      const roomId = data?.roomId ?? "mock-room";
-      const payload = this.buildRoomState(roomId);
-      setTimeout(() => this.emit(S2C.ROOM_STATE, payload), 100);
-      return;
-    }
+  const req = data || {};
+  const isCreate = !req.roomId;
+
+  if (isCreate) {
+    const token = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const hostId = 101;
+
+    const room = {
+      hostId,
+      nextUid: hostId + 1,
+      slots: [
+        { seat: 0, uid: hostId, ready: true, online: true },
+        { seat: 1, uid: 0, ready: false, online: false },
+        { seat: 2, uid: 0, ready: false, online: false },
+        { seat: 3, uid: 0, ready: false, online: false },
+      ],
+    };
+
+    this.rooms.set(token, room);
+
+    setTimeout(() => this.emit(S2C.ROOM_TOKEN, { token }), 60);
+    setTimeout(() => this.emit(S2C.ROOM_STATE, { roomId: token, hostId: room.hostId, players: room.slots }), 120);
+    return;
+  }
+
+  const token = String(req.roomId);
+  const room = this.rooms.get(token);
+  if (!room) {
+    this.emit(S2C.ERROR, { code: 3001, msg: "Room not found" });
+    return;
+  }
+
+  const empty = room.slots.find((s) => s.uid === 0);
+  if (!empty) {
+    this.emit(S2C.ERROR, { code: 3001, msg: "Room is full" });
+    return;
+  }
+
+  const uid = room.nextUid++;
+  empty.uid = uid;
+  empty.ready = true;
+  empty.online = true;
+
+  // 广播房间信息
+  setTimeout(() => this.emit(S2C.ROOM_STATE, { roomId: token, hostId: room.hostId, players: room.slots }), 120);
+
+  // 满 4 人，模拟开始
+  const full = room.slots.every((s) => s.uid !== 0);
+  if (full) {
+    const start = this.buildGameStart(); // 你原来的方法
+    setTimeout(() => this.emit(S2C.GAME_START, { ...start, roomId: token }), 300);
+  }
+  return;
+}
+
 
     if (event === C2S.PLAY_CARDS) {
       // 简单广播：前端自己维护手牌扣减，这里只负责“桌面显示”
@@ -92,6 +142,10 @@ export class MockWsClient implements IWsClient {
       }
     }, 700);
   }
+private rooms = new Map<
+  string,
+  { hostId: number; nextUid: number; slots: Array<{ seat: number; uid: number; ready: boolean; online: boolean }> }
+>();
 
   private buildGameStart(): GameStartPayload {
     const roomId = `mock-${Date.now()}`;

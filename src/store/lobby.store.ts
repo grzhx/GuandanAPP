@@ -6,7 +6,7 @@ export type MatchStatus = "idle" | "matching" | "matched";
 export const useLobbyStore = defineStore("lobby", {
   state: () => ({
     matchCount: 4 as 1 | 2 | 3 | 4,
-
+    createdToken: "" as string,  //  创建房间返回的 token
     status: "idle" as MatchStatus,
     progress: 0,
     total: 0,
@@ -26,6 +26,13 @@ export const useLobbyStore = defineStore("lobby", {
       this.roomId = "";
       this.lastError = "";
     },
+setCreatedToken(token: string) {
+  this.createdToken = token;
+},
+
+clearCreatedToken() {
+  this.createdToken = "";
+},
 
     setMatchCount(n: 1 | 2 | 3 | 4) {
       this.matchCount = n;
