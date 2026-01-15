@@ -67,13 +67,14 @@
         <el-button type="primary" :loading="userStore.loggingIn" @click="submitLogin">登录</el-button>
       </template>
 
-      <el-alert
-        v-if="loginErr"
-        type="error"
-        :closable="false"
-        :title="loginErr"
-        style="margin-top: 10px"
-      />
+     <el-alert
+  v-if="registerErr"
+  type="error"
+  :closable="false"
+  :title="registerErr"
+  style="margin-top: 10px"
+/>
+
     </el-dialog>
 
     <!-- 注册弹窗（占位：后端接口上线后改 submitRegister 即可） -->
@@ -96,27 +97,34 @@
       </template>
 
       <el-alert
-        type="info"
-        :closable="false"
-        title="注册接口待后端提供（当前仅做界面与交互占位）"
-        style="margin-top: 10px"
-      />
+  v-if="registerErr"
+  type="error"
+  :closable="false"
+  :title="registerErr"
+  style="margin-top: 10px"
+/>
+
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-
 import bgImageUrl from "@/assets/login/bg.jpg?url";
-const bgVideoUrl = "";
-const useVideo = ref(false);
-// import bgVideoUrl from "@/assets/login/bg.mp4?url";
 import { computed, reactive, ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import type { FormInstance, FormRules } from "element-plus";
 import { ElMessage } from "element-plus";
 import { useUserStore } from "@/store/user.store";
+const registerErr = ref("");
+function openRegister() {
+  registerErr.value = "";
+  registerVisible.value = true;
+}
 
+
+const bgVideoUrl = "";
+const useVideo = ref(false);
+// import bgVideoUrl from "@/assets/login/bg.mp4?url";
 // 背景资源：你把文件放到 src/assets/login/ 下即可
 // 如果没有 mp4，就删掉 bg.mp4 或保持为空，会自动走图片兜底
 let bgVideo: string | null = null;
@@ -144,9 +152,7 @@ function openLogin() {
   loginErr.value = "";
   loginVisible.value = true;
 }
-function openRegister() {
-  registerVisible.value = true;
-}
+
 
 const loginRef = ref<FormInstance>();
 const loginErr = ref("");
@@ -170,7 +176,13 @@ async function submitLogin() {
       const redirect = (route.query.redirect as string) || "/lobby";
       router.replace(redirect);
     } catch (e: any) {
-      loginErr.value = e?.response?.data?.error || e?.message || "登录失败";
+      loginErr.value =
+  e?.response?.data?.error ||
+  e?.response?.data?.msg ||
+  (typeof e?.response?.data === "string" ? e.response.data : "") ||
+  e?.message ||
+  "登录失败";
+
     }
   });
 }
@@ -199,6 +211,7 @@ const regRules: FormRules = {
 };
 
 async function submitRegister() {
+  registerErr.value = "";
   await regRef.value?.validate(async (ok) => {
     if (!ok) return;
 
@@ -206,19 +219,23 @@ async function submitRegister() {
       await userStore.register({
         username: regForm.username,
         password: regForm.password,
-        confirmation: regForm.confirm, // ✅ 对齐后端字段 confirmation
+        confirmation: regForm.confirm, // ✅ 对齐后端
       });
 
-      ElMessage.success("注册成功");
       registerVisible.value = false;
-
       const redirect = (route.query.redirect as string) || "/lobby";
       router.replace(redirect);
     } catch (e: any) {
-      ElMessage.error(e?.response?.data?.error || e?.message || "注册失败");
+      registerErr.value =
+        e?.response?.data?.error ||
+        e?.response?.data?.msg ||
+        (typeof e?.response?.data === "string" ? e.response.data : "") ||
+        e?.message ||
+        "注册失败";
     }
   });
 }
+
 
 </script>
 
