@@ -6,6 +6,7 @@ export const C2S = {
   JOIN_MATCH: "join_match",     // { count }
   CANCEL_MATCH: "cancel_match", // {}
   JOIN_ROOM: "join_room",       // { roomId }
+  PLAY_CARDS: "play_cards",     // { roomId, cards }
   PING: "ping",                 // { ts }
 } as const;
 
@@ -16,6 +17,7 @@ export const S2C = {
   MATCH_UPDATE: "match_update", // { progress, total }
   GAME_START: "game_start",     // { roomId, players, seatMap }
   ROOM_STATE: "room_state",     // { roomId, players, seatMap }
+  PLAYED: "played",             // { roomId, playerId, cards }
   PONG: "pong",                 // { ts }
   ERROR: "error",               // { message }
 } as const;
@@ -44,4 +46,15 @@ export interface GameStartPayload {
 export interface MatchUpdatePayload {
   progress: number;
   total: number;
+}
+
+export interface PlayCardsPayload {
+  roomId: string;
+  cards: Array<{ id: string; suit: string; rank: string }>;
+}
+
+export interface PlayedPayload {
+  roomId: string;
+  playerId: string;
+  cards: Array<{ id: string; suit: string; rank: string }>;
 }

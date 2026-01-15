@@ -23,7 +23,7 @@
           <CardItem
               :card="c"
               :selected="gameStore.selectedSet.has(c.id)"
-              :level="col.isLevel"
+              :level="c.rank === gameStore.levelRank"
               :style="{ pointerEvents: 'none' }"
           />
         </div>

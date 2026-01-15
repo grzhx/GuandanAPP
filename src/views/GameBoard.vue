@@ -8,6 +8,17 @@
             <el-button size="small" @click="clearSel" :disabled="gameStore.selectedIds.length === 0">
               清空选择
             </el-button>
+            <el-button size="small" @click="manualArrange" :disabled="gameStore.selectedIds.length === 0">
+             理牌
+             </el-button>
+
+<el-button size="small" @click="restoreArrange" :disabled="gameStore.manualTailIds.length === 0 && gameStore.arrangeMode === 'rank'">
+  还原
+</el-button>
+
+            <el-button size="small" @click="toggleArrange">
+              {{ gameStore.arrangeMode === "combo" ? "按点数理牌" : "一键理牌" }}
+            </el-button>
             <el-button size="small" @click="back">返回大厅</el-button>
           </div>
         </div>
@@ -20,17 +31,18 @@
         <div class="seat bottom"><div class="name">{{ seatName("bottom") }}</div></div>
 
         <div class="center">
-          <div class="hint">
-            <div class="selected">
-              已选 {{ gameStore.selectedIds.length }} 张：
-              <el-tag
-                  v-for="c in gameStore.selectedCards"
-                  :key="c.id"
-                  style="margin:4px 6px 0 0"
-              >
-                {{ c.rank }}{{ suitText(c.suit) }}
-              </el-tag>
+          <div class="played">
+            <div class="played-title">{{ gameStore.lastPlayedLabel || "当前出牌" }}</div>
+            <div v-if="gameStore.lastPlayedCards.length" class="played-cards">
+              <CardItem
+                v-for="c in gameStore.lastPlayedCards"
+                :key="c.id"
+                :card="c"
+                :selected="false"
+                :level="c.rank === gameStore.levelRank"
+              />
             </div>
+            <div v-else class="played-empty">暂无出牌</div>
           </div>
         </div>
       </div>
@@ -45,21 +57,29 @@
 </template>
 
 <script setup lang="ts">
+function manualArrange() {
+  gameStore.manualArrangeSelectedToEnd();
+}
+
+function restoreArrange() {
+  gameStore.restoreArrange();
+}
+
 import { onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import GameTableBoard from "@/components/game/GameTableBoard.vue";
+import CardItem from "@/components/game/CardItem.vue";
 // 引入竖向堆叠组件
 import HandCardsStack from "@/components/game/HandCardsStack.vue";
 import { useGameStore } from "@/store/game.store";
 import { useMatchmaking } from "@/composables/useMatchmaking";
-import type { Suit } from "@/store/game.store";
 import { playGameSound } from "@/utils/sound";
 
 const route = useRoute();
 const router = useRouter();
 const gameStore = useGameStore();
-const { joinRoom } = useMatchmaking();
+const { joinRoom, playCards } = useMatchmaking();
 
 onMounted(() => {
   const roomId = (route.params.roomId as string) || "";
@@ -79,14 +99,13 @@ function clearSel() {
   playGameSound("select");
 }
 
+function toggleArrange() {
+  gameStore.toggleArrangeMode();
+}
+
 function seatName(seat: "top" | "left" | "right" | "bottom") {
   const p = gameStore.seatToPlayer(seat);
   return p?.name || "等待加入…";
-}
-
-function suitText(suit: Suit) {
-  const map: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
-  return map[suit] || "🃏";
 }
 
 function onHint() {
@@ -98,8 +117,14 @@ function onPass() {
   ElMessage.info("不要（占位）");
 }
 function onPlay() {
+  const played = gameStore.playSelected();
+  if (played.length === 0) {
+    playGameSound("error");
+    ElMessage.warning("请先选择要出的牌");
+    return;
+  }
+  playCards(gameStore.roomId, played);
   playGameSound("play");
-  ElMessage.success("出牌（占位）");
 }
 </script>
 
@@ -169,13 +194,26 @@ function onPlay() {
   text-align: center;
   backdrop-filter: blur(10px);
 }
-.hint {
+.played {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
   color: rgba(255,255,255,0.92);
-  font-weight: 700;
 }
-.selected {
-  margin-top: 10px;
-  opacity: 0.95;
+.played-title {
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.played-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.played-empty {
+  font-size: 13px;
+  opacity: 0.85;
 }
 
 .handbar {

@@ -1,6 +1,6 @@
 // src/ws/handlers.ts
 import type { IWsClient } from "@/ws/client";
-import { S2C, type GameStartPayload, type MatchUpdatePayload } from "@/ws/events";
+import { S2C, type GameStartPayload, type MatchUpdatePayload, type PlayedPayload } from "@/ws/events";
 import { useLobbyStore } from "@/store/lobby.store";
 import { useGameStore } from "@/store/game.store";
 
@@ -31,6 +31,21 @@ export function setupWsHandlers(client: IWsClient) {
     // 预留：断线重连/进房间同步
     gameStore.enterRoom(payload.roomId);
     gameStore.setRoomMeta(payload.players, payload.seatMap);
+  });
+
+  client.on(S2C.PLAYED, (payload: PlayedPayload) => {
+    // 预留：桌面广播“某玩家出了什么牌”
+    if (!payload?.roomId || payload.roomId !== gameStore.roomId) return;
+    const allowedSuit = new Set(["S", "H", "D", "C", "J"]);
+    const allowedRank = new Set([
+      "A","K","Q","J","10","9","8","7","6","5","4","3","2","BJ","RJ",
+    ]);
+
+    const cards = (payload.cards || [])
+      .filter((c) => allowedSuit.has(c.suit) && allowedRank.has(c.rank))
+      .map((c) => ({ id: c.id, suit: c.suit as any, rank: c.rank as any }));
+
+    gameStore.setLastPlayedCards(cards as any);
   });
 
   client.on(S2C.ERROR, (payload: any) => {

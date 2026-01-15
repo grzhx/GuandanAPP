@@ -1,12 +1,14 @@
 // src/store/game.store.ts
 import { defineStore } from "pinia";
 import type { PlayerBrief, SeatMap } from "@/ws/events";
-import { arrangeHand } from "@/utils/handArrange";
+import { arrangeHand, arrangeHandByCombo } from "@/utils/handArrange";
+import { detectCombo } from "@/utils/comboDetect";
 
 export type Suit = "S" | "H" | "D" | "C" | "J"; // J=Joker
 export type Rank =
     | "A" | "K" | "Q" | "J" | "10" | "9" | "8" | "7" | "6" | "5" | "4" | "3" | "2"
     | "BJ" | "RJ"; // Black/Red Joker
+export type ArrangeMode = "rank" | "combo";
 
 export interface Card {
   id: string;     // 唯一ID
@@ -20,49 +22,147 @@ export const useGameStore = defineStore("game", {
     players: [] as PlayerBrief[],
     seatMap: {} as SeatMap,
     levelRank: "2" as Exclude<Rank, "BJ" | "RJ">, // 默认级牌为2
+    arrangeMode: "rank" as ArrangeMode,
+    manualTailIds: [] as string[], // 自主理牌：被挪到“末尾单张区”的牌（按顺序）
+    lastPlayedCards: [] as Card[],
+    lastPlayedLabel: "" as string,
 
     // 手牌数据
     handCards: [] as Card[],
     selectedIds: [] as string[],
     lastSelectedIndex: null as number | null,
   }),
+getters: {
+  // 返回结构: { columns, flat, indexMap }
+  arrangedHand: (s) => {
+    const isCard = (x: Card | undefined): x is Card => x !== undefined;
 
-  getters: {
-    // 返回结构：{ columns, flat, indexMap }
-    arrangedHand: (s) => arrangeHand(s.handCards, s.levelRank),
+    // 1) 把尾部自主理牌的牌，从主体理牌中剔除
+    const tailSet = new Set(s.manualTailIds);
+    const baseCards = s.handCards.filter((card) => !tailSet.has(card.id));
 
-    seatToPlayer: (s) => (seat: keyof SeatMap) => {
-      const pid = s.seatMap?.[seat];
-      return s.players.find((p) => p.id === pid);
-    },
+    // 2) 主体按你原有逻辑 rank / combo 理牌
+    const base =
+      s.arrangeMode === "combo"
+        ? arrangeHandByCombo(baseCards, s.levelRank)
+        : arrangeHand(baseCards, s.levelRank);
 
-    selectedSet: (s) => new Set(s.selectedIds),
+    // 3) 取出尾部牌（按 manualTailIds 顺序），并过滤掉 undefined
+    const idToCard = new Map(s.handCards.map((card) => [card.id, card] as const));
+    const tailCards: Card[] = s.manualTailIds
+      .map((id) => idToCard.get(id))
+      .filter(isCard);
 
-    selectedCards: (s) => {
-      const set = new Set(s.selectedIds);
-      return s.handCards.filter((c) => set.has(c.id));
-    },
+    // 没有尾部自主理牌，直接返回
+    if (tailCards.length === 0) return base;
+
+    // ✅ 4) 尾部改为“一个牌堆”：1 个 column，cards 多张
+    const tailColumn = {
+      label: `__tail_stack__${tailCards.length}`, // 唯一标识，避免 key 冲突
+      isLevel: tailCards.some((c) => c.rank === s.levelRank),
+      cards: tailCards, // ✅ 堆叠显示的关键：多张放在同一列
+    };
+
+    const columns = [...base.columns, tailColumn];
+    const flat: Card[] = columns.flatMap((col) => col.cards);
+
+    const indexMap: Record<string, number> = {};
+    flat.forEach((card, i) => (indexMap[card.id] = i));
+
+    return { columns, flat, indexMap };
   },
+
+  seatToPlayer: (s) => (seat: keyof SeatMap) => {
+    const pid = s.seatMap?.[seat];
+    return s.players.find((p) => p.id === pid);
+  },
+
+  selectedSet: (s) => new Set(s.selectedIds),
+
+  selectedCards: (s) => {
+    const set = new Set(s.selectedIds);
+    return s.handCards.filter((c) => set.has(c.id));
+  },
+},
+
+
 
   actions: {
     setLevelRank(r: Exclude<Rank, "BJ" | "RJ">) {
       this.levelRank = r;
     },
+manualArrangeSelectedToEnd() {
+  if (this.selectedIds.length === 0) return;
+
+  const selectedSet = new Set(this.selectedIds);
+
+  // 按“当前显示顺序”移动到末尾（更符合玩家直觉）
+  const orderedIds = this.arrangedHand.flat
+    .filter((c) => selectedSet.has(c.id))
+    .map((c) => c.id);
+
+  if (orderedIds.length === 0) return;
+
+  // 先把这些牌从 tail 中剔除，再按顺序追加到末尾（实现“移动到最后”）
+  const kept = this.manualTailIds.filter((id) => !selectedSet.has(id));
+  const existed = new Set(kept);
+
+  for (const id of orderedIds) {
+    if (!existed.has(id)) {
+      kept.push(id);
+      existed.add(id);
+    } else {
+      // 如果已存在（理论上不应），也确保移到最后
+      const idx = kept.indexOf(id);
+      if (idx >= 0) {
+        kept.splice(idx, 1);
+        kept.push(id);
+      }
+    }
+  }
+
+  this.manualTailIds = kept;
+
+  // 防止 shift 连选 index 混乱（可选，但建议）
+  this.lastSelectedIndex = null;
+},
+restoreArrange() {
+  this.manualTailIds = [];
+  this.setArrangeMode("rank"); // ✅ 回到“按牌点数大小”排列
+},
+
+    setArrangeMode(mode: ArrangeMode) {
+      this.arrangeMode = mode;
+      this.lastSelectedIndex = null;
+    },
+
+    toggleArrangeMode() {
+      this.setArrangeMode(this.arrangeMode === "combo" ? "rank" : "combo");
+    },
 
     enterRoom(roomId: string) {
-      this.roomId = roomId;
-    },
+  this.roomId = roomId;
+  this.lastPlayedCards = [];
+  this.manualTailIds = []; 
+},
 
     setRoomMeta(players: PlayerBrief[], seatMap: SeatMap) {
       this.players = players || [];
       this.seatMap = seatMap || ({} as SeatMap);
     },
+reconcileManualTail() {
+  const valid = new Set(this.handCards.map((c) => c.id));
+  this.manualTailIds = this.manualTailIds.filter((id) => valid.has(id));
+},
 
     reset() {
       this.roomId = "";
       this.players = [];
       this.seatMap = {} as SeatMap;
-
+      this.arrangeMode = "rank";
+      this.lastPlayedCards = [];
+      this.lastPlayedLabel = "";
+      this.manualTailIds = []; 
       this.handCards = [];
       this.selectedIds = [];
       this.lastSelectedIndex = null;
@@ -74,6 +174,7 @@ export const useGameStore = defineStore("game", {
       const valid = new Set(this.handCards.map((c) => c.id));
       this.selectedIds = this.selectedIds.filter((id) => valid.has(id));
       if (this.selectedIds.length === 0) this.lastSelectedIndex = null;
+      this.reconcileManualTail();
     },
 
     clearSelection() {
@@ -81,9 +182,36 @@ export const useGameStore = defineStore("game", {
       this.lastSelectedIndex = null;
     },
 
+    setLastPlayedCards(cards: Card[]) {
+      const safe = cards || [];
+      this.lastPlayedCards = safe;
+      this.lastPlayedLabel = safe.length ? detectCombo(safe, this.levelRank).label : "";
+    },
+
+    playSelected() {
+  if (this.selectedIds.length === 0) return [] as Card[];
+  const selectedSet = new Set(this.selectedIds);
+
+  const ordered = this.arrangedHand.flat.filter((c) => selectedSet.has(c.id));
+  this.lastPlayedCards = ordered;
+
+  // 从手牌移除
+  this.handCards = this.handCards.filter((c) => !selectedSet.has(c.id));
+
+  // 新增：从自主理牌尾部列表里也移除
+  this.manualTailIds = this.manualTailIds.filter((id) => !selectedSet.has(id));
+
+  this.clearSelection();
+  return ordered;
+},
+
     // 【关键】批量设置选中ID（用于框选）
     setSelectedIds(ids: string[]) {
-      this.selectedIds = ids;
+      // 框选返回的顺序不固定，这里按照当前“展示顺序”稳定排序
+      const indexMap = this.arrangedHand.indexMap;
+      const uniq = Array.from(new Set(ids));
+      uniq.sort((a, b) => (indexMap[a] ?? 1e9) - (indexMap[b] ?? 1e9));
+      this.selectedIds = uniq;
     },
 
     // 选牌交互

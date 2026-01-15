@@ -48,6 +48,16 @@ export class MockWsClient implements IWsClient {
       return;
     }
 
+    if (event === C2S.PLAY_CARDS) {
+      // 简单广播：前端自己维护手牌扣减，这里只负责“桌面显示”
+      const roomId = data?.roomId ?? "mock-room";
+      const cards = Array.isArray(data?.cards) ? data.cards : [];
+      setTimeout(() => {
+        this.emit(S2C.PLAYED, { roomId, playerId: "p1", cards });
+      }, 80);
+      return;
+    }
+
     if (event === C2S.PING) {
       this.emit(S2C.PONG, { ts: Date.now() });
       return;
