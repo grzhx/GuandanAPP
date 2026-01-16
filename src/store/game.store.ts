@@ -205,6 +205,14 @@ reconcileManualTail() {
   return ordered;
 },
 
+    playSelectedCardsLocal(_from?: string) {
+      const played = this.playSelected();
+      if (played.length === 0) return [] as Card[];
+
+      this.lastPlayedLabel = detectCombo(played, this.levelRank).label;
+      return played;
+    },
+
     // 【关键】批量设置选中ID（用于框选）
     setSelectedIds(ids: string[]) {
       // 框选返回的顺序不固定，这里按照当前“展示顺序”稳定排序

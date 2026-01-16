@@ -6,7 +6,6 @@ import { useLobbyStore } from "@/store/lobby.store";
 import { getToken } from "@/utils/storage";
 import { useUserStore } from "@/store/user.store";
 import type { RoomType } from "@/ws/events";
-
 export function useMatchmaking() {
   const lobbyStore = useLobbyStore();
 
@@ -30,19 +29,13 @@ export function useMatchmaking() {
     wsClient.send(C2S.CANCEL_MATCH, {});
     lobbyStore.cancelMatch();
   }
-
-  function joinRoom(
-  roomId: string,
-  opts: { type: RoomType; username: string; level?: number }
-) {
+const userStore = useUserStore();
+  function joinRoom(roomId: string, opts?: { type?: RoomType; username?: string; level?: number }) {
   ensureConnected();
-  const payload: any = {
-    roomId,              // "" 创建；"ABC123" 加入
-    type: opts.type,     // MULTIPLE / SINGLE
-    username: opts.username,
-  };
-  if (opts.type === "SINGLE") payload.level = opts.level ?? 2;
-
+  const type = opts?.type ?? ("MULTIPLE" as RoomType);
+  const username = opts?.username ?? userStore.displayName;
+  const payload: any = { roomId, type, username, token: getToken() };
+  if (type === "SINGLE") payload.level = opts?.level ?? 2;
   wsClient.send(C2S.JOIN_ROOM, payload);
 }
 
@@ -66,12 +59,16 @@ export function useMatchmaking() {
   return { color: colorMap[c.suit], number: numberMap[c.rank] };
 }
 
-function playCards(cards: Card[]) {
+// ✅ 兼容两种调用：playCards(cards) / playCards(roomId, cards)
+function playCards(cards: Card[]): void;
+function playCards(roomId: string, cards: Card[]): void;
+function playCards(a: any, b?: any) {
   ensureConnected();
-  wsClient.send(C2S.PLAY_CARDS, {
-    cards: cards.map(toBackendCard),
-  });
+  const roomId = typeof a === "string" ? a : undefined;
+  const cards: Card[] = Array.isArray(a) ? a : (Array.isArray(b) ? b : []);
+  wsClient.send(C2S.PLAY_CARDS, { roomId, cards: cards.map(toBackendCard) });
 }
+
 
 
   return { startMatch, cancelMatch, joinRoom, playCards, ensureConnected };

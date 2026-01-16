@@ -2,34 +2,62 @@
   <div class="page">
     <GameTableBoard @hint="onHint" @pass="onPass" @play="onPlay">
       <template #hud>
-        <div class="topbar">
-          <el-tag type="info">roomId: {{ gameStore.roomId }}</el-tag>
-          <div class="right">
-            <el-button size="small" @click="clearSel" :disabled="gameStore.selectedIds.length === 0">
+        <header class="topbar">
+          <div class="topbar-left">
+            <div class="room-pill">
+              <span class="pill-label">房间</span>
+              <span class="pill-value">{{ gameStore.roomId }}</span>
+            </div>
+            <div class="topbar-title">掼蛋牌桌</div>
+          </div>
+          <div class="topbar-right">
+            <el-button class="ghost-btn" size="small" @click="clearSel" :disabled="gameStore.selectedIds.length === 0">
               清空选择
             </el-button>
-            <el-button size="small" @click="manualArrange" :disabled="gameStore.selectedIds.length === 0">
-             理牌
-             </el-button>
-
-<el-button size="small" @click="restoreArrange" :disabled="gameStore.manualTailIds.length === 0 && gameStore.arrangeMode === 'rank'">
-  还原
-</el-button>
-
-            <el-button size="small" @click="toggleArrange">
+            <el-button class="ghost-btn" size="small" @click="manualArrange" :disabled="gameStore.selectedIds.length === 0">
+              理牌
+            </el-button>
+            <el-button
+              class="ghost-btn"
+              size="small"
+              @click="restoreArrange"
+              :disabled="gameStore.manualTailIds.length === 0 && gameStore.arrangeMode === 'rank'"
+            >
+              还原
+            </el-button>
+            <el-button class="ghost-btn" size="small" @click="toggleArrange">
               {{ gameStore.arrangeMode === "combo" ? "按点数理牌" : "一键理牌" }}
             </el-button>
-            <el-button size="small" @click="back">返回大厅</el-button>
+            <el-button class="ghost-btn" size="small" @click="back">返回大厅</el-button>
           </div>
-        </div>
+        </header>
       </template>
+ <template #seats>
+    <div class="seats">
+      <div class="seat seat-top">
+        <div class="avatar">{{ avatarText("top") }}</div>
+        <div class="nickname">{{ seatName("top") }}</div>
+      </div>
+
+      <div class="seat seat-left">
+        <div class="avatar">{{ avatarText("left") }}</div>
+        <div class="nickname">{{ seatName("left") }}</div>
+      </div>
+
+      <div class="seat seat-right">
+        <div class="avatar">{{ avatarText("right") }}</div>
+        <div class="nickname">{{ seatName("right") }}</div>
+      </div>
+
+      <!-- ✅ 自己：左下（网游常见位置），并会高于手牌区显示 -->
+      <div class="seat seat-bottom">
+        <div class="avatar me">{{ avatarText("bottom") }}</div>
+        <div class="nickname">{{ seatName("bottom") }}</div>
+      </div>
+    </div>
+  </template>
 
       <div class="stage">
-        <div class="seat top"><div class="name">{{ seatName("top") }}</div></div>
-        <div class="seat left"><div class="name">{{ seatName("left") }}</div></div>
-        <div class="seat right"><div class="name">{{ seatName("right") }}</div></div>
-        <div class="seat bottom"><div class="name">{{ seatName("bottom") }}</div></div>
-
         <div class="center">
           <div class="played">
             <div class="played-title">{{ gameStore.lastPlayedLabel || "当前出牌" }}</div>
@@ -75,19 +103,27 @@ import HandCardsStack from "@/components/game/HandCardsStack.vue";
 import { useGameStore } from "@/store/game.store";
 import { useMatchmaking } from "@/composables/useMatchmaking";
 import { playGameSound } from "@/utils/sound";
+import { useLobbyStore } from "@/store/lobby.store";
+import { isWsMockEnabled } from "@/utils/mock";
 
 const route = useRoute();
 const router = useRouter();
 const gameStore = useGameStore();
 const { joinRoom, playCards } = useMatchmaking();
 
+const lobbyStore = useLobbyStore();
+
 onMounted(() => {
   const roomId = (route.params.roomId as string) || "";
   gameStore.enterRoom(roomId);
-  joinRoom(roomId);
 
-  // 初始化手牌
-  gameStore.initMockHand();
+  // ✅ mock 匹配进入房间时，不需要再发 join_room（避免 mock 房间已满触发错误）
+  const fromMockMatch = isWsMockEnabled() && lobbyStore.status === "matched" && lobbyStore.roomId === roomId;
+  const alreadyJoined = gameStore.roomId === roomId && gameStore.players.length > 0;
+  if (!fromMockMatch && (!alreadyJoined || isWsMockEnabled())) joinRoom(roomId);
+
+  // ✅ 只有在 mock 模式下才初始化本地手牌（后端模式由后端发牌）
+  if (isWsMockEnabled()) gameStore.initMockHand();
 });
 
 function back() {
@@ -105,7 +141,15 @@ function toggleArrange() {
 
 function seatName(seat: "top" | "left" | "right" | "bottom") {
   const p = gameStore.seatToPlayer(seat);
-  return p?.name || "等待加入…";
+  return p?.name || "等待加入";
+}
+
+function avatarText(seat: "top" | "left" | "right" | "bottom") {
+  const name = seatName(seat);
+  // 常见做法：取昵称首字/首字符（后续可替换为图片）
+  const t = (name || "").trim();
+  if (!t || t.startsWith("等待")) return "?";
+  return t.slice(0, 1);
 }
 
 function onHint() {
@@ -129,54 +173,194 @@ function onPlay() {
 </script>
 
 <style scoped>
+@import url("https://fonts.googleapis.com/css2?family=Bungee:wght@400&family=Noto+Sans+SC:wght@500;700&display=swap");
+
 .page {
   height: 100%;
   width: 100%;
+  color: rgba(255,255,255,0.92);
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
 }
 
 .topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(255,255,255,0.14);
-  border: 1px solid rgba(255,255,255,0.14);
-  color: rgba(255,255,255,0.92);
-  backdrop-filter: blur(10px);
+  width: min(1200px, 100%);
+  margin: 8px auto 0;
+  padding: 12px 18px;
+  gap: 14px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, rgba(12,20,30,0.90), rgba(18,30,42,0.82));
+  border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(245,247,250,0.95);
+  box-shadow: 0 14px 32px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.08);
+  backdrop-filter: blur(12px);
 }
-.right {
+.topbar-left {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 12px;
+}
+.topbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.topbar-title {
+  font-family: "Bungee", "Noto Sans SC", sans-serif;
+  font-size: 18px;
+  letter-spacing: 2px;
+  color: #fefefe;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.35);
+}
+.room-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+}
+.pill-label {
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: rgba(255,255,255,0.7);
+  text-transform: uppercase;
+  font-family: "Bungee", "Noto Sans SC", sans-serif;
+}
+.pill-value {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #f5f8ff;
+  font-family: "Bungee", "Noto Sans SC", sans-serif;
+}
+
+:deep(.el-button.ghost-btn) {
+  border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.08);
+  color: #f7fbff;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  font-family: "Noto Sans SC", "Bungee", sans-serif;
+  padding: 8px 14px;
+}
+:deep(.el-button.ghost-btn:hover) {
+  background: rgba(255,255,255,0.16);
+  box-shadow: 0 8px 18px rgba(0,0,0,0.25);
+}
+:deep(.el-button.ghost-btn:active) {
+  filter: brightness(0.95);
+}
+:deep(.el-button.ghost-btn.is-disabled) {
+  opacity: 0.55;
+  box-shadow: none;
 }
 
 .stage {
   position: relative;
   width: 100%;
   height: 100%;
+
+  /* 给座位定位用的安全边距（适配全屏桌面 + 顶部 HUD + 底部手牌区） */
+  --seat-side: clamp(14px, 2vw, 28px);
+  --seat-top: clamp(86px, 10vh, 120px);       /* 避开顶部 topbar */
+}
+
+/* 网游头像牌位：小、轻、可扩展（后续可放头像图片、段位、状态等） */
+/* 只负责定位座位（seat-layer 已经 pointer-events:none） */
+.seats {
+  position: relative;
+  width: 100%;
+  height: 100%;
+
+  --pad: clamp(14px, 2vw, 24px);
+  --top-safe: clamp(76px, 9vh, 120px);         /* 避开顶部 HUD */
+  --bottom-safe: clamp(220px, 26vh, 340px);    /* ✅ 关键：抬高自己头像，避开手牌区 */
 }
 
 .seat {
   position: absolute;
-  width: 220px;
-  height: 70px;
-  border-radius: 14px;
-  background: rgba(255,255,255,0.18);
-  border: 1px solid rgba(255,255,255,0.18);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.22);
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 10px 24px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.10);
+
   backdrop-filter: blur(10px);
 }
-.seat .name {
+
+.avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 18px;
+  color: rgba(255,255,255,0.92);
+
+  background:
+    radial-gradient(18px 18px at 35% 30%, rgba(255,255,255,0.20), rgba(255,255,255,0) 60%),
+    linear-gradient(180deg, rgba(120,200,255,0.22), rgba(0,0,0,0.10));
+  border: 1px solid rgba(255,255,255,0.18);
+  box-shadow: 0 10px 22px rgba(0,0,0,0.26), inset 0 1px 0 rgba(255,255,255,0.12);
+}
+
+.avatar.me {
+  background:
+    radial-gradient(18px 18px at 35% 30%, rgba(255,255,255,0.22), rgba(255,255,255,0) 60%),
+    linear-gradient(180deg, rgba(255,210,120,0.28), rgba(0,0,0,0.10));
+}
+
+.nickname {
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 800;
-  letter-spacing: 1px;
+  font-size: 14px;
   color: rgba(255,255,255,0.92);
 }
-.top { left: 50%; top: 18px; transform: translateX(-50%); }
-.bottom { left: 50%; bottom: 170px; transform: translateX(-50%); }
-.left { left: 18px; top: 50%; transform: translateY(-50%); }
-.right { right: 18px; top: 50%; transform: translateY(-50%); }
+
+/* 上下左右定位 */
+.seat-top {
+  left: 50%;
+  top: var(--top-safe);
+  transform: translateX(-50%);
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  text-align: center;
+}
+
+.seat-left {
+  left: var(--pad);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.seat-right {
+  right: var(--pad);
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: row-reverse;
+}
+
+.seat-bottom {
+  left: var(--my-seat-left, clamp(120px, 24vw, 320px));
+  bottom: var(--my-seat-bottom, clamp(200px, 24vh, 280px));
+}
 
 .center {
   position: absolute;
@@ -185,13 +369,15 @@ function onPlay() {
   transform: translate(-50%, -50%);
   width: min(620px, 92%);
   min-height: 160px;
-  border-radius: 16px;
-  background: rgba(255,255,255,0.10);
-  border: 1px dashed rgba(255,255,255,0.22);
-  display: grid;
-  place-items: center;
-  padding: 12px;
-  text-align: center;
+   border-radius: 16px;
+
+  /* 去除白色边框 */
+  background: rgba(0,0,0,0.16);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.08),
+    0 18px 40px rgba(0,0,0,0.28);
+
   backdrop-filter: blur(10px);
 }
 .played {
@@ -218,9 +404,13 @@ function onPlay() {
 
 .handbar {
   padding: 10px 12px;
-  border-radius: 16px;
-  background: rgba(255,255,255,0.16);
-  border: 1px solid rgba(255,255,255,0.18);
-  backdrop-filter: blur(10px);
+   border-radius: 16px;
+
+  /* 去除白色边框 */
+  background: rgba(0,0,0,0.18);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.08),
+    0 16px 34px rgba(0,0,0,0.30);
 }
 </style>

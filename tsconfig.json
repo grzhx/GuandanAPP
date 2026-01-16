@@ -4,13 +4,15 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "jsx": "preserve",
 
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     },
 
-    "types": ["vite/client"]
+    "types": ["vite/client", "vue/jsx"]
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]
 }

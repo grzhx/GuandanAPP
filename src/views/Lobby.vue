@@ -17,6 +17,46 @@
           </div>
         </template>
 
+        <div class="profile-card">
+          <div class="avatar-preview">
+            <div class="avatar-frame">
+              <img
+                v-if="avatarInput && !avatarErrored"
+                :src="avatarInput"
+                alt="avatar"
+                @error="avatarErrored = true"
+              />
+              <div v-else class="avatar-fallback">头像</div>
+            </div>
+            <div class="avatar-hint">可选：自定义头像</div>
+          </div>
+          <div class="profile-form">
+            <div class="field">
+              <div class="label wide">昵称</div>
+              <el-input
+                v-model="nicknameInput"
+                placeholder="可选，最多12字"
+                maxlength="12"
+                show-word-limit
+              />
+            </div>
+            <div class="field">
+              <div class="label wide">头像 URL</div>
+              <el-input
+                v-model="avatarInput"
+                placeholder="可选，放 public/ 或在线图片地址"
+                clearable
+                @input="avatarErrored = false"
+              />
+            </div>
+            <div class="field actions">
+              <el-button type="primary" size="small" @click="saveProfile">保存形象</el-button>
+              <el-button size="small" @click="resetProfile">清空</el-button>
+              <div class="hint">不设置也能直接匹配/入座；默认展示用户名。</div>
+            </div>
+          </div>
+        </div>
+
         <el-row :gutter="16">
           <!-- 左：原匹配功能 -->
           <el-col :span="12">
@@ -176,8 +216,17 @@ const joinLevel = ref(2);
 const joining = ref(false);
 const pendingJoinToken = ref("");
 
-// 进入大厅就连 WS
-onMounted(() => ensureConnected());
+const nicknameInput = ref("");
+const avatarInput = ref("");
+const avatarErrored = ref(false);
+
+// 进入大厅就连 WS，并预加载本地头像/昵称
+onMounted(() => {
+  userStore.loadFromStorage();
+  nicknameInput.value = userStore.user.nickname || "";
+  avatarInput.value = userStore.user.avatar || "";
+  ensureConnected();
+});
 
 // 原匹配
 function onStart() {
@@ -185,6 +234,21 @@ function onStart() {
 }
 function onCancel() {
   cancelMatch();
+}
+
+function saveProfile() {
+  userStore.setNickname(nicknameInput.value.trim());
+  userStore.setAvatar(avatarInput.value.trim());
+  avatarErrored.value = false;
+  ElMessage.success("已保存形象（可选）");
+}
+
+function resetProfile() {
+  nicknameInput.value = "";
+  avatarInput.value = "";
+  avatarErrored.value = false;
+  userStore.setNickname("");
+  userStore.setAvatar("");
 }
 
 function logout() {
@@ -343,6 +407,66 @@ watch(
   display: flex;
   gap: 10px;
   align-items: center;
+}
+
+.profile-card {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 16px;
+  padding: 14px 12px 6px;
+  margin-bottom: 6px;
+  align-items: center;
+  background: linear-gradient(120deg, rgba(0,0,0,0.06), rgba(255,255,255,0.12));
+  border-radius: 12px;
+  border: 1px solid rgba(0,0,0,0.04);
+}
+.avatar-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.avatar-frame {
+  width: 96px;
+  height: 96px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1f2b3a, #0e121a);
+  border: 2px solid #2f80ed;
+  box-shadow: 0 10px 20px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.16);
+  display: grid;
+  place-items: center;
+}
+.avatar-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.avatar-fallback {
+  color: #dce6ff;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.avatar-hint {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.field.actions {
+  align-items: center;
+}
+.label.wide {
+  width: 72px;
+  text-align: right;
 }
 
 .subcard {
