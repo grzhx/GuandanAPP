@@ -313,7 +313,9 @@ restoreArrange() {
     },
 
     enterRoom(roomId: string) {
+  console.log('[GameStore] enterRoom 被调用, roomId:', roomId);
   this.roomId = roomId;
+  console.log('[GameStore] this.roomId 已设置为:', this.roomId);
   this.lastPlayedCards = [];
   this.manualTailIds = []; 
   this.currentPlayer = null;

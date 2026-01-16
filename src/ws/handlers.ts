@@ -63,14 +63,20 @@ export function setupWsHandlers(client: IWsClient) {
     if (idx >= 0) gameStore.setMySeatIndex(idx);
   };
 
-  const sendGameDataOnce = () => {
+  const syncHandCards = () => {
     const username = userStore.user.username || userStore.token || "";
     const roomId = lobbyStore.roomId || gameStore.roomId;
+    if (!roomId || !username) return;
+    console.log('[Handler] 同步手牌');
+    wsClient.send(C2S.GET_DATA, { action: "get_cards", username, roomId });
+  };
+
+  const syncTurnAndCombo = () => {
+    const roomId = lobbyStore.roomId || gameStore.roomId;
     if (!roomId) return;
-    // 单次请求：手牌 / 上次出牌 / 当前回合
-    if (username) wsClient.send(C2S.GET_DATA, { action: "get_cards", username, roomId });
-    wsClient.send(C2S.GET_DATA, { action: "get_last_combo", roomId });
+    console.log('[Handler] 同步回合和上次出牌');
     wsClient.send(C2S.GET_DATA, { action: "get_turn", roomId });
+    wsClient.send(C2S.GET_DATA, { action: "get_last_combo", roomId });
   };
 
   client.on("open", () => lobbyStore.setWsConnected(true));
@@ -93,26 +99,45 @@ export function setupWsHandlers(client: IWsClient) {
   });
 
   client.on(S2C.ROOM_STATE, (payload: any) => {
+    console.log('[Handler] 收到 ROOM_STATE:', payload);
     // ✅ 兼容后端新广播结构：{ roomId, hostId, players:[{seat,uid,ready,online}...] }
     if (payload?.roomId && Array.isArray(payload.players) && typeof payload.players?.[0]?.seat === "number") {
       const mapped = mapRoomBroadcast(payload as RoomInfoBroadcast);
+      console.log('[Handler] 映射后的房间数据:', mapped);
       gameStore.enterRoom(mapped.roomId);
       gameStore.setRoomMeta(mapped.players, mapped.seatMap);
       updateMySeatFromSeatMap(mapped.seatMap);
+      console.log('[Handler] gameStore.roomId 已设置为:', gameStore.roomId);
       return;
     }
 
     // ✅ 兼容你旧的 mock/旧结构：{ roomId, players, seatMap }
     if (payload?.roomId && payload?.players && payload?.seatMap) {
+      console.log('[Handler] 使用旧结构处理房间数据');
       gameStore.enterRoom(payload.roomId);
       gameStore.setRoomMeta(payload.players, payload.seatMap);
       updateMySeatFromSeatMap(payload.seatMap);
+      console.log('[Handler] gameStore.roomId 已设置为:', gameStore.roomId);
     }
   });
 
   client.on(S2C.ERROR, (payload: any) => {
-    // ✅ 兼容后端 msg 字段
-    lobbyStore.setLastError(payload?.msg || payload?.message || "WS 错误");
+    const msg = payload?.msg || payload?.message || "WS 错误";
+    console.log('[Handler] 收到错误:', msg);
+    // ✅ "is your turn" 消息表示轮到自己
+    if (msg === "is your turn") {
+      console.log('[Handler] 轮到自己出牌');
+      syncHandCards();
+      // 检查本地 turn 是否是自己
+      const mySeat = gameStore.mySeatIndex;
+      const currentPlayer = gameStore.currentPlayer;
+      if (mySeat !== null && currentPlayer !== null && currentPlayer !== mySeat) {
+        console.log('[Handler] 本地 turn 不是自己，同步 turn 和 last_combo');
+        syncTurnAndCombo();
+      }
+      return;
+    }
+    lobbyStore.setLastError(msg);
   });
 
   client.on(S2C.GAME_STATE, (payload: any) => {
@@ -121,12 +146,29 @@ export function setupWsHandlers(client: IWsClient) {
       lobbyStore.onGameStart({ roomId: payload.roomId });
     }
     gameStore.setGameStarted(!!payload?.game_state);
-    if (payload?.game_state) sendGameDataOnce();
+    // 游戏开始时只同步手牌
+    if (payload?.game_state) {
+      console.log('[Handler] 游戏开始，同步手牌');
+      syncHandCards();
+    }
   });
 
   client.on(S2C.GAME_UPDATE, (payload: any) => {
+    console.log('[Handler] 收到 GAME_UPDATE:', payload);
     gameStore.applyGameUpdate(payload);
-    if (payload?.game_state || payload?.started) sendGameDataOnce();
+    
+    // 如果有出牌动作，回合自动前进（已在 applyGameUpdate 中处理）
+    if (payload?.last_play?.cards?.length || payload?.last_play?.pattern === "PASS") {
+      const currentPlayer = gameStore.currentPlayer;
+      const mySeat = gameStore.mySeatIndex;
+      console.log('[Handler] 出牌动作: currentPlayer=', currentPlayer, 'mySeat=', mySeat);
+      
+      // 如果当前不轮到自己，触发同步
+      if (mySeat !== null && currentPlayer !== null && currentPlayer !== mySeat) {
+        console.log('[Handler] 不轮到自己，同步 turn 和 last_combo');
+        syncTurnAndCombo();
+      }
+    }
   });
 
   // 处理 get_cards 响应

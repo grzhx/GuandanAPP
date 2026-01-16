@@ -405,12 +405,14 @@ function onJoinRoom() {
   const token = joinToken.value.trim();
   if (!token) return;
 
+  console.log('[Lobby] 开始加入房间:', token);
   lobbyStore.setLastError("");
   joining.value = true;
   pendingJoinToken.value = token;
 
   if (pendingJoinToken.value === token) {
     lobbyStore.setLastJoinRoomId(token);
+    console.log('[Lobby] 发送加入房间请求:', { token, type: joinType.value, username: userStore.displayName });
     joinRoom(token, {
     type: joinType.value,
     level: joinType.value === "SINGLE" ? joinLevel.value : undefined,
@@ -470,22 +472,30 @@ watch(
 watch(
   () => gameStore.roomId,
   (rid) => {
+    console.log('[Lobby] watch gameStore.roomId 触发:', rid);
+    console.log('[Lobby] pendingJoinToken.value:', pendingJoinToken.value);
+    console.log('[Lobby] pendingCreate.value:', pendingCreate.value);
+    
     // join 成功
     if (pendingJoinToken.value && rid === pendingJoinToken.value) {
+      console.log('[Lobby] 条件匹配，准备跳转到游戏界面');
       const token = pendingJoinToken.value;
       pendingJoinToken.value = "";
       lobbyStore.setLastJoinRoomId(token);
       saveRecentJoin(token);
+      console.log('[Lobby] 执行路由跳转:', `/game/${token}`);
       router.replace(`/game/${token}`);
       return;
     }
 
     // create 兼容：若不发 ROOM_TOKEN，只靠 ROOM_STATE
     if (pendingCreate.value && rid) {
+      console.log('[Lobby] 创建房间成功，跳转到游戏界面');
       pendingCreate.value = false;
       router.replace(`/game/${rid}`);
     }
-  }
+  },
+  { immediate: false, flush: 'post' }
 );
 
 function enterMatchedRoom() {

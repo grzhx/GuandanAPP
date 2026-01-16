@@ -135,13 +135,22 @@ const mySeatIndex = computed(() => {
 
 onMounted(async () => {
   const roomId = (route.params.roomId as string) || "";
+  console.log('[GameBoard] onMounted, roomId:', roomId);
+  console.log('[GameBoard] gameStore.roomId:', gameStore.roomId);
+  console.log('[GameBoard] gameStore.players:', gameStore.players);
+  
   const alreadyInRoom = gameStore.roomId === roomId && gameStore.players.length > 0;
   const alreadySentJoin = lobbyStore.lastJoinRoomId === roomId;
+  console.log('[GameBoard] alreadyInRoom:', alreadyInRoom, 'alreadySentJoin:', alreadySentJoin);
+  
   if (!alreadyInRoom) gameStore.enterRoom(roomId);
 
   // mock 匹配进入房间时，不需要再发 join_room（避免 mock 房间已满触发错误）
   const fromMockMatch = isWsMockEnabled() && lobbyStore.status === "matched" && lobbyStore.roomId === roomId;
-  if (!fromMockMatch && !alreadyInRoom && !alreadySentJoin) joinRoom(roomId);
+  if (!fromMockMatch && !alreadyInRoom && !alreadySentJoin) {
+    console.log('[GameBoard] 发送 joinRoom 请求');
+    joinRoom(roomId);
+  }
 
   // 只有在 mock 模式下才初始化本地手牌（后端模式由后端发牌）
   if (isWsMockEnabled()) gameStore.initMockHand();
@@ -192,9 +201,7 @@ function onHint() {
 }
 function onPass() {
   playGameSound("pass");
-  const roomId = gameStore.roomId || (route.params.roomId as string) || "";
-  wsClient.send(C2S.PASS, { roomId });
-  if (roomId) getTurn(roomId);
+  playCards(gameStore.roomId, []);
 }
 function onPlay() {
   const played = gameStore.selectedCards;

@@ -58,6 +58,7 @@ export class RealWsClient implements IWsClient {
       this.ws.onmessage = (evt) => {
   try {
     const raw = JSON.parse(evt.data);
+    console.log('[WS 收到]', raw);
 
     // 1) pong
     if (raw?.type === "pong") {
@@ -173,7 +174,10 @@ export class RealWsClient implements IWsClient {
       break;
   }
 
-  if (payload) this.ws.send(JSON.stringify(payload));
+  if (payload) {
+    console.log('[WS 发送]', payload);
+    this.ws.send(JSON.stringify(payload));
+  }
 }
 
   on(event: any, handler: (data?: any) => void) {
