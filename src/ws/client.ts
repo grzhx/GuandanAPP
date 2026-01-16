@@ -152,13 +152,14 @@ export class RealWsClient implements IWsClient {
       break;
 
     case C2S.PLAY_CARDS:
-      // 后端出牌：{ action:"play_cards", cards:[{color,number}] }
-      // ⚠️ 注意：不能带 roomId，否则后端会先走 handleRoomAction
+      // 后端出牌：{ action:"play_cards", cards:[{color,number}], roomId? }
       payload = { action: "play_cards", cards: data?.cards ?? [] };
+      if (data?.roomId) payload.roomId = data.roomId;
       break;
 
     case C2S.PASS:
       payload = { action: "pass" };
+      if (data?.roomId) payload.roomId = data.roomId;
       break;
 
     case C2S.GET_DATA:

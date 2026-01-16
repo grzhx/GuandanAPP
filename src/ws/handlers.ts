@@ -55,6 +55,14 @@ export function setupWsHandlers(client: IWsClient) {
   const gameStore = useGameStore();
   const userStore = useUserStore();
 
+  const updateMySeatFromSeatMap = (seatMap: SeatMap) => {
+    const selfId = (userStore.user.username || userStore.token || "").toString();
+    if (!selfId) return;
+    const order: Array<keyof SeatMap> = ["bottom", "left", "top", "right"];
+    const idx = order.findIndex((s) => seatMap?.[s]?.toString() === selfId);
+    if (idx >= 0) gameStore.setMySeatIndex(idx);
+  };
+
   const sendGameDataOnce = () => {
     const username = userStore.user.username || userStore.token || "";
     const roomId = lobbyStore.roomId || gameStore.roomId;
@@ -90,6 +98,7 @@ export function setupWsHandlers(client: IWsClient) {
       const mapped = mapRoomBroadcast(payload as RoomInfoBroadcast);
       gameStore.enterRoom(mapped.roomId);
       gameStore.setRoomMeta(mapped.players, mapped.seatMap);
+      updateMySeatFromSeatMap(mapped.seatMap);
       return;
     }
 
@@ -97,6 +106,7 @@ export function setupWsHandlers(client: IWsClient) {
     if (payload?.roomId && payload?.players && payload?.seatMap) {
       gameStore.enterRoom(payload.roomId);
       gameStore.setRoomMeta(payload.players, payload.seatMap);
+      updateMySeatFromSeatMap(payload.seatMap);
     }
   });
 

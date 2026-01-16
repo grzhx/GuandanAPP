@@ -35,26 +35,26 @@
  <template #seats>
     <div class="seats">
       <div class="seat seat-top">
-        <div class="avatar">{{ avatarText("top") }}</div>
+        <div class="avatar" :class="{ active: isCurrentTurn('top') }">{{ avatarText("top") }}</div>
         <div class="nickname">{{ seatName("top") }}</div>
         <div class="ready">{{ seatReadyText("top") }}</div>
       </div>
 
       <div class="seat seat-left">
-        <div class="avatar">{{ avatarText("left") }}</div>
+        <div class="avatar" :class="{ active: isCurrentTurn('left') }">{{ avatarText("left") }}</div>
         <div class="nickname">{{ seatName("left") }}</div>
         <div class="ready">{{ seatReadyText("left") }}</div>
       </div>
 
       <div class="seat seat-right">
-        <div class="avatar">{{ avatarText("right") }}</div>
+        <div class="avatar" :class="{ active: isCurrentTurn('right') }">{{ avatarText("right") }}</div>
         <div class="nickname">{{ seatName("right") }}</div>
         <div class="ready">{{ seatReadyText("right") }}</div>
       </div>
 
       <!-- ✅ 自己：左下（网游常见位置），并会高于手牌区显示 -->
       <div class="seat seat-bottom">
-        <div class="avatar me">{{ avatarText("bottom") }}</div>
+        <div class="avatar me" :class="{ active: isCurrentTurn('bottom') }">{{ avatarText("bottom") }}</div>
         <div class="nickname">{{ seatName("bottom") }}</div>
         <div class="ready">{{ seatReadyText("bottom") }}</div>
       </div>
@@ -120,7 +120,7 @@ import { computed } from "vue";
 const route = useRoute();
 const router = useRouter();
 const gameStore = useGameStore();
-const { joinRoom, playCards } = useMatchmaking();
+const { joinRoom, playCards, getTurn } = useMatchmaking();
 
 const lobbyStore = useLobbyStore();
 const userStore = useUserStore();
@@ -130,8 +130,8 @@ const mySeatIndex = computed(() => {
   if (gameStore.mySeatIndex !== null && gameStore.mySeatIndex !== undefined) return gameStore.mySeatIndex;
   const uid = userStore.user.username || userStore.token || "";
   const idx = seats.findIndex((s) => gameStore.seatMap?.[s] === uid);
-  return idx >= 0 ? idx : 0;
-}); // 默认 bottom=0，优先使用后端返回的座位号
+  return idx >= 0 ? idx : null;
+}); // 优先使用后端返回的座位号，匹配不到则留空
 
 onMounted(async () => {
   const roomId = (route.params.roomId as string) || "";
@@ -172,6 +172,13 @@ function avatarText(seat: "top" | "left" | "right" | "bottom") {
   if (!t || t.startsWith("等待")) return "?";
   return t.slice(0, 1);
 }
+function seatIdx(seat: "bottom" | "left" | "top" | "right") {
+  return seats.indexOf(seat);
+}
+function isCurrentTurn(seat: "bottom" | "left" | "top" | "right") {
+  const idx = seatIdx(seat);
+  return idx >= 0 && gameStore.currentPlayer !== null && gameStore.currentPlayer === idx;
+}
 
 function seatReadyText(seat: "top" | "left" | "right" | "bottom") {
   const p = gameStore.seatToPlayer(seat) as any;
@@ -185,7 +192,9 @@ function onHint() {
 }
 function onPass() {
   playGameSound("pass");
-  wsClient.send(C2S.PASS, {});
+  const roomId = gameStore.roomId || (route.params.roomId as string) || "";
+  wsClient.send(C2S.PASS, { roomId });
+  if (roomId) getTurn(roomId);
 }
 function onPlay() {
   const played = gameStore.selectedCards;
@@ -194,7 +203,11 @@ function onPlay() {
     ElMessage.warning("请先选择要出的牌");
     return;
   }
-  if (gameStore.currentPlayer !== mySeatIndex.value) {
+  if (
+    gameStore.currentPlayer !== null &&
+    mySeatIndex.value !== null &&
+    gameStore.currentPlayer !== mySeatIndex.value
+  ) {
     playGameSound("error");
     ElMessage.warning("还没轮到你出牌");
     return;
@@ -395,6 +408,13 @@ watch(
     linear-gradient(180deg, rgba(120,200,255,0.22), rgba(0,0,0,0.10));
   border: 1px solid rgba(255,255,255,0.18);
   box-shadow: 0 10px 22px rgba(0,0,0,0.26), inset 0 1px 0 rgba(255,255,255,0.12);
+}
+.avatar.active {
+  border: 2px solid #f6c65b;
+  box-shadow:
+    0 0 18px rgba(246,198,91,0.65),
+    0 10px 22px rgba(0,0,0,0.26),
+    inset 0 1px 0 rgba(255,255,255,0.18);
 }
 
 .avatar.me {

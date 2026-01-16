@@ -66,7 +66,7 @@ function playCards(cards: Card[]): void;
 function playCards(roomId: string, cards: Card[]): void;
 function playCards(a: any, b?: any) {
   ensureConnected();
-  const roomId = typeof a === "string" ? a : undefined;
+  const roomId = typeof a === "string" ? a : lobbyStore.roomId;
   const cards: Card[] = Array.isArray(a) ? a : (Array.isArray(b) ? b : []);
   wsClient.send(C2S.PLAY_CARDS, { roomId, cards: cards.map(toBackendCard) });
   // 出牌后请求最新手牌/出牌状态（后端确定顺序）
