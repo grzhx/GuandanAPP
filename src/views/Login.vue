@@ -26,9 +26,6 @@
 
     <!-- 右侧功能条（占位，后续可接音效/设置/公告） -->
     <div class="side-bar">
-      <div class="side-item">音效</div>
-      <div class="side-item">设置</div>
-      <div class="side-item">公告</div>
     </div>
 
     <!-- 主体内容 -->
@@ -67,13 +64,13 @@
         <el-button type="primary" :loading="userStore.loggingIn" @click="submitLogin">登录</el-button>
       </template>
 
-     <el-alert
-  v-if="registerErr"
-  type="error"
-  :closable="false"
-  :title="registerErr"
-  style="margin-top: 10px"
-/>
+      <el-alert
+        v-if="loginErr"
+        type="error"
+        :closable="false"
+        :title="loginErr"
+        style="margin-top: 10px"
+      />
 
     </el-dialog>
 

@@ -37,22 +37,26 @@
       <div class="seat seat-top">
         <div class="avatar">{{ avatarText("top") }}</div>
         <div class="nickname">{{ seatName("top") }}</div>
+        <div class="ready">{{ seatReadyText("top") }}</div>
       </div>
 
       <div class="seat seat-left">
         <div class="avatar">{{ avatarText("left") }}</div>
         <div class="nickname">{{ seatName("left") }}</div>
+        <div class="ready">{{ seatReadyText("left") }}</div>
       </div>
 
       <div class="seat seat-right">
         <div class="avatar">{{ avatarText("right") }}</div>
         <div class="nickname">{{ seatName("right") }}</div>
+        <div class="ready">{{ seatReadyText("right") }}</div>
       </div>
 
       <!-- ✅ 自己：左下（网游常见位置），并会高于手牌区显示 -->
       <div class="seat seat-bottom">
         <div class="avatar me">{{ avatarText("bottom") }}</div>
         <div class="nickname">{{ seatName("bottom") }}</div>
+        <div class="ready">{{ seatReadyText("bottom") }}</div>
       </div>
     </div>
   </template>
@@ -72,6 +76,7 @@
             </div>
             <div v-else class="played-empty">暂无出牌</div>
           </div>
+          <EffectOverlay ref="effectOverlayRef" />
         </div>
       </div>
 
@@ -93,7 +98,7 @@ function restoreArrange() {
   gameStore.restoreArrange();
 }
 
-import { onMounted } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import GameTableBoard from "@/components/game/GameTableBoard.vue";
@@ -105,6 +110,12 @@ import { useMatchmaking } from "@/composables/useMatchmaking";
 import { playGameSound } from "@/utils/sound";
 import { useLobbyStore } from "@/store/lobby.store";
 import { isWsMockEnabled } from "@/utils/mock";
+import EffectOverlay, { type EffectPayload } from "@/components/game/EffectOverlay.vue";
+import { detectCombo } from "@/utils/comboDetect";
+import { wsClient } from "@/ws";
+import { C2S } from "@/ws/events";
+import { useUserStore } from "@/store/user.store";
+import { computed } from "vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -112,17 +123,27 @@ const gameStore = useGameStore();
 const { joinRoom, playCards } = useMatchmaking();
 
 const lobbyStore = useLobbyStore();
+const userStore = useUserStore();
+const effectOverlayRef = ref<InstanceType<typeof EffectOverlay> | null>(null);
+const seats: Array<"bottom" | "left" | "top" | "right"> = ["bottom", "left", "top", "right"];
+const mySeatIndex = computed(() => {
+  if (gameStore.mySeatIndex !== null && gameStore.mySeatIndex !== undefined) return gameStore.mySeatIndex;
+  const uid = userStore.user.username || userStore.token || "";
+  const idx = seats.findIndex((s) => gameStore.seatMap?.[s] === uid);
+  return idx >= 0 ? idx : 0;
+}); // 默认 bottom=0，优先使用后端返回的座位号
 
-onMounted(() => {
+onMounted(async () => {
   const roomId = (route.params.roomId as string) || "";
-  gameStore.enterRoom(roomId);
+  const alreadyInRoom = gameStore.roomId === roomId && gameStore.players.length > 0;
+  const alreadySentJoin = lobbyStore.lastJoinRoomId === roomId;
+  if (!alreadyInRoom) gameStore.enterRoom(roomId);
 
-  // ✅ mock 匹配进入房间时，不需要再发 join_room（避免 mock 房间已满触发错误）
+  // mock 匹配进入房间时，不需要再发 join_room（避免 mock 房间已满触发错误）
   const fromMockMatch = isWsMockEnabled() && lobbyStore.status === "matched" && lobbyStore.roomId === roomId;
-  const alreadyJoined = gameStore.roomId === roomId && gameStore.players.length > 0;
-  if (!fromMockMatch && (!alreadyJoined || isWsMockEnabled())) joinRoom(roomId);
+  if (!fromMockMatch && !alreadyInRoom && !alreadySentJoin) joinRoom(roomId);
 
-  // ✅ 只有在 mock 模式下才初始化本地手牌（后端模式由后端发牌）
+  // 只有在 mock 模式下才初始化本地手牌（后端模式由后端发牌）
   if (isWsMockEnabled()) gameStore.initMockHand();
 });
 
@@ -152,24 +173,84 @@ function avatarText(seat: "top" | "left" | "right" | "bottom") {
   return t.slice(0, 1);
 }
 
+function seatReadyText(seat: "top" | "left" | "right" | "bottom") {
+  const p = gameStore.seatToPlayer(seat) as any;
+  if (!p?.id) return "";
+  return p.ready === false ? "未准备" : "准备中";
+}
+
 function onHint() {
   playGameSound("hint");
   ElMessage.info("提示（占位）");
 }
 function onPass() {
   playGameSound("pass");
-  ElMessage.info("不要（占位）");
+  wsClient.send(C2S.PASS, {});
 }
 function onPlay() {
-  const played = gameStore.playSelected();
+  const played = gameStore.selectedCards;
   if (played.length === 0) {
     playGameSound("error");
     ElMessage.warning("请先选择要出的牌");
     return;
   }
+  if (gameStore.currentPlayer !== mySeatIndex.value) {
+    playGameSound("error");
+    ElMessage.warning("还没轮到你出牌");
+    return;
+  }
   playCards(gameStore.roomId, played);
+  gameStore.clearSelection();
   playGameSound("play");
 }
+
+function toEffectPayload(): EffectPayload | null {
+  const cards = gameStore.lastPlayedCards;
+  if (!cards.length) return null;
+  const combo = detectCombo(cards, gameStore.levelRank);
+  const map: Record<string, EffectPayload["typeKey"]> = {
+    straight: "straight",
+    straight_flush: "straight_flush",
+    bomb: "bomb",
+    joker_bomb: "joker_bomb",
+    triplet_seq: "steel",
+  };
+  const typeKey = map[combo.key] ?? "other";
+  const nameMap: Record<EffectPayload["typeKey"], string> = {
+    straight: "顺子",
+    straight_flush: "同花顺",
+    bomb: "炸弹",
+    joker_bomb: "王炸",
+    steel: "钢板",
+    other: combo.label || "出牌",
+  };
+  return {
+    typeKey,
+    typeName: nameMap[typeKey] || combo.label || "出牌",
+    fromSeat: "bottom",
+  };
+}
+
+watch(
+  () => gameStore.lastPlayedCards,
+  () => {
+    const payload = toEffectPayload();
+    if (!payload) return;
+    effectOverlayRef.value?.play(payload);
+  },
+  { deep: true }
+);
+
+watch(
+  () => gameStore.gameStarted,
+  (started) => {
+    if (started) {
+      setTimeout(() => {
+        effectOverlayRef.value?.play({ typeKey: "other", typeName: "游戏开始", fromSeat: "bottom" });
+      }, 200);
+    }
+  }
+);
 </script>
 
 <style scoped>
@@ -330,6 +411,10 @@ function onPlay() {
   font-weight: 800;
   font-size: 14px;
   color: rgba(255,255,255,0.92);
+}
+.ready {
+  font-size: 12px;
+  color: rgba(255,255,255,0.78);
 }
 
 /* 上下左右定位 */

@@ -2,7 +2,6 @@
 import { defineStore } from "pinia";
 import { clearToken, getToken, setToken } from "@/utils/storage";
 import { loginApi, registerApi, type LoginRequest, type RegisterRequest } from "@/api/auth.api";
-import { isAuthMockEnabled } from "@/utils/mock";
 
 export interface UserInfo {
   id?: string | number;
@@ -33,14 +32,8 @@ export const useUserStore = defineStore("user", {
       if (nickname) this.user.nickname = nickname;
       if (avatar) this.user.avatar = avatar;
 
-      const storedMode = localStorage.getItem(AUTH_MODE_KEY) || "";
-      const currentMode = isAuthMockEnabled() ? "mock" : "real";
-      // 如果从 mock 切到真实模式，清理旧 token，避免误入大厅
-      if ((storedMode && storedMode !== currentMode && currentMode === "real") || (!storedMode && currentMode === "real" && this.token)) {
-        clearToken();
-        this.token = "";
-        this.user.username = undefined;
-      }
+      // 仅使用真实模式，不再切换 mock
+      localStorage.setItem(AUTH_MODE_KEY, "real");
     },
 
     async login(payload: LoginRequest) {
@@ -49,7 +42,7 @@ export const useUserStore = defineStore("user", {
         const data = await loginApi(payload);
         this.token = data.username;
         setToken(data.username);
-        localStorage.setItem(AUTH_MODE_KEY, isAuthMockEnabled() ? "mock" : "real");
+        localStorage.setItem(AUTH_MODE_KEY, "real");
 
         const savedNick = localStorage.getItem(NICKNAME_KEY);
         const savedAvatar = localStorage.getItem(AVATAR_KEY);
@@ -73,7 +66,7 @@ export const useUserStore = defineStore("user", {
         // 注册成功直接视为登录
         this.token = data.username;
         setToken(data.username);
-        localStorage.setItem(AUTH_MODE_KEY, isAuthMockEnabled() ? "mock" : "real");
+        localStorage.setItem(AUTH_MODE_KEY, "real");
 
         const savedNick = localStorage.getItem(NICKNAME_KEY);
         const savedAvatar = localStorage.getItem(AVATAR_KEY);
@@ -90,12 +83,12 @@ export const useUserStore = defineStore("user", {
       }
     },
 
-    logout() {
-      this.token = "";
-      this.user = {};
-      clearToken();
-      localStorage.removeItem(AUTH_MODE_KEY);
-    },
+  logout() {
+    this.token = "";
+    this.user = {};
+    clearToken();
+    localStorage.removeItem(AUTH_MODE_KEY);
+  },
 
     setNickname(nickname: string) {
       this.user = { ...this.user, nickname: nickname || undefined };

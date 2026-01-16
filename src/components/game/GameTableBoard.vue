@@ -20,11 +20,10 @@
       <div class="content">
         <slot />
       </div>
-
-      <!-- Seat layer: place avatars on four sides -->
-      <div class="seat-layer">
-        <slot name="seats" />
-      </div>
+<!-- 座位层：独立叠层，避免被手牌区遮挡 -->
+<div class="seats-layer">
+  <slot name="seats" />
+</div>
 
       <!-- 中间按钮区（仅UI） -->
       <div class="action-bar">
@@ -50,6 +49,17 @@ defineEmits<{
 </script>
 
 <style scoped>
+/* 座位层：比 hand-slot 高，确保能看到“自己头像” */
+.seats-layer {
+  position: absolute;
+  inset: var(--trim, 22px);
+  z-index: 5;
+  pointer-events: none;
+}
+.seats-layer .seat {
+  pointer-events: auto;
+}
+
 /* 让组件本身就是 100vw/100vh */
 .table-root {
   width: 100vw;
@@ -75,7 +85,6 @@ defineEmits<{
 
   /* 桌沿厚度（自适应） */
   --trim: clamp(14px, 2.2vw, 26px);
-  /* 玩家相关位置：供头像/操作条共用，可被父级覆盖 */
   --my-seat-left: clamp(120px, 24vw, 320px);
   --my-seat-bottom: clamp(200px, 24vh, 280px);
   --my-action-offset: clamp(140px, 18vw, 240px);
@@ -136,17 +145,18 @@ defineEmits<{
   z-index: 4;
 }
 
-.seat-layer {
+/* 底部手牌区：不再受 min(1100px) 过度限制，跟随全屏桌面扩展 */
+.hand-slot {
   position: absolute;
-  inset: var(--trim);
-  z-index: 5;
-  pointer-events: none;
+  left: 50%;
+  bottom: calc(var(--trim) - 4px);
+  transform: translateX(-50%);
+  width: calc(100% - (var(--trim) + var(--trim)));
+  max-width: 1600px;
+  z-index: 8;
 }
 
-.seat-layer :deep(.seat) {
-  pointer-events: auto;
-}
-
+/* 中间按钮区：回到原来的位置与样式 */
 .action-bar {
   position: absolute;
   left: calc(var(--my-seat-left) + var(--my-action-offset));
@@ -159,11 +169,10 @@ defineEmits<{
   border-radius: 999px;
   background: rgba(0,0,0,0.28);
   border: 1px solid rgba(255,255,255,0.14);
-  box-shadow: 0 10px 24px rgba(0,0,0,0.30), inset 0 1px 0 rgba(255,255,255,0.12);
+  box-shadow: 0 10px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.12);
   backdrop-filter: blur(12px);
   z-index: 7;
 }
-
 .action-bar .btn {
   min-width: 82px;
   padding: 10px 18px;
@@ -175,38 +184,22 @@ defineEmits<{
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
 }
-
 .action-bar .btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 10px 20px rgba(0,0,0,0.25);
 }
-
 .action-bar .btn:active {
   transform: translateY(0);
   filter: brightness(0.96);
 }
-
 .action-bar .btn.hint {
   background: linear-gradient(180deg, #3aa1ff, #1b7ad6);
 }
-
 .action-bar .btn.pass {
   background: linear-gradient(180deg, #777c85, #4c4f57);
 }
-
 .action-bar .btn.play {
   background: linear-gradient(180deg, #ffb347, #ff8c2b);
-}
-
-/* 底部手牌区：不再受 min(1100px) 过度限制，跟随全屏桌面扩展 */
-.hand-slot {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--trim) - 4px);
-  transform: translateX(-50%);
-  width: calc(100% - (var(--trim) + var(--trim)));
-  max-width: 1600px;
-  z-index: 8;
 }
 
 </style>

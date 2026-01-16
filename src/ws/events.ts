@@ -26,6 +26,10 @@ export const S2C = {
   PONG: "pong",
   ERROR: "error",
   GAME_STATE: "game_state", // 后端 JSON: { game_state:true }
+  GAME_UPDATE: "game_update",
+  CARDS_DATA: "cards_data",   // get_cards 响应
+  LAST_COMBO: "last_combo",   // get_last_combo 响应
+  TURN_INFO: "turn_info",     // get_turn 响应
 } as const;
 
 // ✅ 新增：房间类型

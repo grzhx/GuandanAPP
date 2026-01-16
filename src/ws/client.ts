@@ -83,6 +83,26 @@ export class RealWsClient implements IWsClient {
       return;
     }
 
+    // 4.5) 游戏进度更新：{ type:"game_update", ... }
+    if (raw?.type === "game_update") {
+      this.emit(S2C.GAME_UPDATE, raw);
+      return;
+    }
+
+    // 4.6) get_cards / get_last_combo / get_turn 响应（username 可选）
+    if (Array.isArray(raw?.cards)) {
+      this.emit(S2C.CARDS_DATA, raw);
+      return;
+    }
+    if (raw && Object.prototype.hasOwnProperty.call(raw, "pattern") && Array.isArray(raw.cards)) {
+      this.emit(S2C.LAST_COMBO, raw);
+      return;
+    }
+    if (typeof raw?.seat === "number") {
+      this.emit(S2C.TURN_INFO, raw);
+      return;
+    }
+
     // 5) 错误：{ code, msg } 或 { error: "..." }
     if (raw?.code || raw?.msg || raw?.error) {
       this.emit(S2C.ERROR, raw);
@@ -142,7 +162,8 @@ export class RealWsClient implements IWsClient {
       break;
 
     case C2S.GET_DATA:
-      payload = { action: "get_data", username: data?.username };
+      // 兼容 get_cards / get_last_combo / get_turn
+      payload = data?.action ? data : { action: "get_data", username: data?.username };
       break;
 
     default:

@@ -1,5 +1,6 @@
 import type { IWsClient } from "@/ws/client";
 import {
+  C2S,
   S2C,
   type GameStartPayload,
   type MatchUpdatePayload,
@@ -10,6 +11,8 @@ import {
 } from "@/ws/events";
 import { useLobbyStore } from "@/store/lobby.store";
 import { useGameStore } from "@/store/game.store";
+import { useUserStore } from "@/store/user.store";
+import { wsClient } from "@/ws";
 
 const seatIndexToKey = (i: number): keyof SeatMap | null => {
   // 约定：0 bottom，1 left，2 top，3 right（你也可按后端/前端实际调整）
@@ -23,7 +26,7 @@ const seatIndexToKey = (i: number): keyof SeatMap | null => {
 function mapRoomBroadcast(payload: RoomInfoBroadcast): { roomId: string; players: PlayerBrief[]; seatMap: SeatMap } {
   const seatMap: SeatMap = { bottom: "", left: "", top: "", right: "" };
 
-  const idToName = new Map<string, string>();
+  const idToPlayer: Array<{ id: string; name: string; ready?: boolean }> = [];
 
   for (const s of payload.players || []) {
     const key = seatIndexToKey(s.seat);
@@ -39,17 +42,28 @@ function mapRoomBroadcast(payload: RoomInfoBroadcast): { roomId: string; players
           ? `房主(${pid})`
           : `玩家${s.seat + 1}(${pid})`;
 
-      idToName.set(pid, name);
+      idToPlayer.push({ id: pid, name, ready: s.ready });
     }
   }
 
-  const players: PlayerBrief[] = Array.from(idToName.entries()).map(([id, name]) => ({ id, name }));
+  const players: PlayerBrief[] = idToPlayer.map((p) => ({ id: p.id, name: p.name, ready: p.ready } as any));
   return { roomId: payload.roomId, players, seatMap };
 }
 
 export function setupWsHandlers(client: IWsClient) {
   const lobbyStore = useLobbyStore();
   const gameStore = useGameStore();
+  const userStore = useUserStore();
+
+  const sendGameDataOnce = () => {
+    const username = userStore.user.username || userStore.token || "";
+    const roomId = lobbyStore.roomId || gameStore.roomId;
+    if (!roomId) return;
+    // 单次请求：手牌 / 上次出牌 / 当前回合
+    if (username) wsClient.send(C2S.GET_DATA, { action: "get_cards", username, roomId });
+    wsClient.send(C2S.GET_DATA, { action: "get_last_combo", roomId });
+    wsClient.send(C2S.GET_DATA, { action: "get_turn", roomId });
+  };
 
   client.on("open", () => lobbyStore.setWsConnected(true));
   client.on("close", () => lobbyStore.setWsConnected(false));
@@ -61,7 +75,8 @@ export function setupWsHandlers(client: IWsClient) {
   client.on(S2C.GAME_START, (payload: GameStartPayload) => {
     lobbyStore.onGameStart({ roomId: payload.roomId });
     gameStore.enterRoom(payload.roomId);
-    gameStore.setRoomMeta(payload.players, payload.seatMap);
+    gameStore.setRoomMeta(payload.players as any, payload.seatMap);
+    gameStore.setLastPlayedCards([]);
   });
 
   // ✅ 创建房间返回 token
@@ -89,32 +104,41 @@ export function setupWsHandlers(client: IWsClient) {
     // ✅ 兼容后端 msg 字段
     lobbyStore.setLastError(payload?.msg || payload?.message || "WS 错误");
   });
-  client.on(S2C.ROOM_TOKEN, (payload: any) => {
-  lobbyStore.setCreatedToken?.(payload.token); // 你 lobby.store.ts 里需要加 createdToken
-});
 
-client.on(S2C.ROOM_STATE, (payload: any) => {
-  // payload: { roomId, hostId, players:[{seat,uid,ready,online}] }
-  const seatMap: any = { bottom: "", left: "", top: "", right: "" };
-  const players: any[] = [];
-
-  const seatKey = (i: number) => (i === 0 ? "bottom" : i === 1 ? "left" : i === 2 ? "top" : "right");
-
-  for (const p of payload.players || []) {
-    if (p.uid && p.uid !== 0) {
-      const id = String(p.uid);
-      seatMap[seatKey(p.seat)] = id;
-      players.push({ id, name: p.uid === payload.hostId ? `房主(${id})` : `玩家${p.seat + 1}(${id})` });
+  client.on(S2C.GAME_STATE, (payload: any) => {
+    if (payload?.roomId) {
+      gameStore.enterRoom(payload.roomId);
+      lobbyStore.onGameStart({ roomId: payload.roomId });
     }
-  }
+    gameStore.setGameStarted(!!payload?.game_state);
+    if (payload?.game_state) sendGameDataOnce();
+  });
 
-  gameStore.enterRoom(payload.roomId);
-  gameStore.setRoomMeta(players, seatMap);
-});
+  client.on(S2C.GAME_UPDATE, (payload: any) => {
+    gameStore.applyGameUpdate(payload);
+    if (payload?.game_state || payload?.started) sendGameDataOnce();
+  });
 
-client.on(S2C.GAME_STATE, () => {
-  // 收到 {game_state:true}：表示游戏开始
-  // 你可以在这里设置一个 started 标志或做路由跳转
-});
+  // 处理 get_cards 响应
+  client.on(S2C.CARDS_DATA, (payload: any) => {
+    if (Array.isArray(payload?.cards) && payload.cards.length > 0) {
+      gameStore.setHandFromServer(payload.cards as any);
+    }
+  });
 
+  // 处理 get_last_combo 响应
+  client.on(S2C.LAST_COMBO, (payload: any) => {
+    if (Array.isArray(payload?.cards)) {
+      const cards = (payload.cards as any[]).map((c, idx) => gameStore.serverCardToLocal(c, "combo"));
+      gameStore.setLastPlayedCards(cards);
+      if (payload?.pattern) gameStore.setLastPlayedLabelFromPattern(payload.pattern);
+    }
+  });
+
+  // 处理 get_turn 响应
+  client.on(S2C.TURN_INFO, (payload: any) => {
+    if (typeof payload?.seat === "number") {
+      gameStore.currentPlayer = payload.seat;
+    }
+  });
 }

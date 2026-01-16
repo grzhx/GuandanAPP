@@ -12,6 +12,7 @@ export const useLobbyStore = defineStore("lobby", {
     total: 0,
 
     roomId: "" as string,
+    lastJoinRoomId: "" as string,
 
     // ✅ 第三部分新增：WS连接状态与错误提示（可视化用）
     wsConnected: false,
@@ -24,6 +25,7 @@ export const useLobbyStore = defineStore("lobby", {
       this.progress = 0;
       this.total = 0;
       this.roomId = "";
+      this.lastJoinRoomId = "";
       this.lastError = "";
     },
 setCreatedToken(token: string) {
@@ -44,6 +46,10 @@ clearCreatedToken() {
 
     setLastError(msg: string) {
       this.lastError = msg;
+    },
+
+    setLastJoinRoomId(roomId: string) {
+      this.lastJoinRoomId = roomId || "";
     },
 
     cancelMatch() {

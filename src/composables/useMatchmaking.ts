@@ -19,10 +19,12 @@ export function useMatchmaking() {
     // if (token) wsClient.send(C2S.AUTH, { token });
   }
 
-  function startMatch(count: 1 | 2 | 3 | 4) {
+  function startMatch(count: 1 | 2 | 3 | 4, opts?: { type?: RoomType }) {
     lobbyStore.setLastError("");
     ensureConnected();
-    wsClient.send(C2S.JOIN_MATCH, { count });
+    const payload: any = { count };
+    if (opts?.type) payload.type = opts.type;
+    wsClient.send(C2S.JOIN_MATCH, payload);
   }
 
   function cancelMatch() {
@@ -30,7 +32,7 @@ export function useMatchmaking() {
     lobbyStore.cancelMatch();
   }
 const userStore = useUserStore();
-  function joinRoom(roomId: string, opts?: { type?: RoomType; username?: string; level?: number }) {
+function joinRoom(roomId: string, opts?: { type?: RoomType; username?: string; level?: number }) {
   ensureConnected();
   const type = opts?.type ?? ("MULTIPLE" as RoomType);
   const username = opts?.username ?? userStore.displayName;
@@ -39,7 +41,7 @@ const userStore = useUserStore();
   wsClient.send(C2S.JOIN_ROOM, payload);
 }
 
- function toBackendCard(c: Card) {
+function toBackendCard(c: Card) {
   const colorMap: Record<string, string> = {
     S: "Spade",
     H: "Heart",
@@ -67,9 +69,35 @@ function playCards(a: any, b?: any) {
   const roomId = typeof a === "string" ? a : undefined;
   const cards: Card[] = Array.isArray(a) ? a : (Array.isArray(b) ? b : []);
   wsClient.send(C2S.PLAY_CARDS, { roomId, cards: cards.map(toBackendCard) });
+  // 出牌后请求最新手牌/出牌状态（后端确定顺序）
+  const rid = roomId || lobbyStore.roomId;
+  const username = userStore.user.username || userStore.token;
+  if (rid) {
+    if (username) wsClient.send(C2S.GET_DATA, { action: "get_cards", username, roomId: rid });
+    wsClient.send(C2S.GET_DATA, { action: "get_last_combo", roomId: rid });
+    wsClient.send(C2S.GET_DATA, { action: "get_turn", roomId: rid });
+  }
 }
 
+  function getCards(username: string, roomId?: string) {
+    ensureConnected();
+    wsClient.send(C2S.GET_DATA, { action: "get_cards", username, roomId });
+  }
 
+  function getLastCombo(roomId?: string) {
+    ensureConnected();
+    wsClient.send(C2S.GET_DATA, { action: "get_last_combo", roomId });
+  }
 
-  return { startMatch, cancelMatch, joinRoom, playCards, ensureConnected };
+  function getTurn(roomId?: string) {
+    ensureConnected();
+    wsClient.send(C2S.GET_DATA, { action: "get_turn", roomId });
+  }
+
+  function getHistory(roomId?: string) {
+    ensureConnected();
+    wsClient.send(C2S.GET_DATA, { action: "get_history", roomId });
+  }
+
+  return { startMatch, cancelMatch, joinRoom, playCards, getCards, getLastCombo, getTurn, getHistory, ensureConnected };
 }

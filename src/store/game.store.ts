@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import type { PlayerBrief, SeatMap } from "@/ws/events";
 import { arrangeHand, arrangeHandByCombo } from "@/utils/handArrange";
 import { detectCombo } from "@/utils/comboDetect";
+import { isWsMockEnabled } from "@/utils/mock";
 
 export type Suit = "S" | "H" | "D" | "C" | "J"; // J=Joker
 export type Rank =
@@ -16,23 +17,40 @@ export interface Card {
   rank: Rank;
 }
 
+export interface PlayerState {
+  id: string;
+  name: string;
+  ready?: boolean;
+}
+
+export interface ServerCard {
+  color: string;
+  number: number;
+}
+
 export const useGameStore = defineStore("game", {
   state: () => ({
     roomId: "" as string,
-    players: [] as PlayerBrief[],
+    players: [] as PlayerState[],
     seatMap: {} as SeatMap,
+    currentPlayer: null as number | null,
     levelRank: "2" as Exclude<Rank, "BJ" | "RJ">, // 默认级牌为2
     arrangeMode: "rank" as ArrangeMode,
     manualTailIds: [] as string[], // 自主理牌：被挪到“末尾单张区”的牌（按顺序）
     lastPlayedCards: [] as Card[],
     lastPlayedLabel: "" as string,
+    gameStarted: false as boolean,
+    handDealt: false as boolean,
+    seatHands: {} as Record<keyof SeatMap, Card[]>,
+    tableComp: [] as Card[][],
+    mySeatIndex: null as number | null,
 
     // 手牌数据
     handCards: [] as Card[],
     selectedIds: [] as string[],
     lastSelectedIndex: null as number | null,
   }),
-getters: {
+  getters: {
   // 返回结构: { columns, flat, indexMap }
   arrangedHand: (s) => {
     const isCard = (x: Card | undefined): x is Card => x !== undefined;
@@ -88,8 +106,162 @@ getters: {
 
 
   actions: {
+    buildDeck() {
+      const suits: Suit[] = ["S", "H", "D", "C"];
+      const ranks: Rank[] = ["A", "K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2"];
+      const deck: Card[] = [];
+      for (let copy = 0; copy < 2; copy++) {
+        for (const suit of suits) {
+          for (const rank of ranks) {
+            deck.push({ id: `d${copy}-${suit}-${rank}-${deck.length}`, suit, rank });
+          }
+        }
+        deck.push({ id: `d${copy}-J-BJ-${deck.length}`, suit: "J", rank: "BJ" });
+        deck.push({ id: `d${copy}-J-RJ-${deck.length}`, suit: "J", rank: "RJ" });
+      }
+      return deck;
+    },
+
+    shuffleDeck(cards: Card[]) {
+      const arr = [...cards];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    },
+
+    dealHands() {
+      const deck = this.shuffleDeck(this.buildDeck());
+      const seats: Array<keyof SeatMap> = ["bottom", "left", "top", "right"];
+      const seatHands: Record<keyof SeatMap, Card[]> = {
+        bottom: [],
+        left: [],
+        top: [],
+        right: [],
+      };
+      seats.forEach((seat, idx) => {
+        seatHands[seat] = deck.slice(idx * 27, (idx + 1) * 27);
+      });
+      this.seatHands = seatHands;
+      this.handDealt = true;
+      // 默认自己是 bottom
+      this.setHandCards(seatHands.bottom);
+    },
+
+    ensureDealt() {
+      if (this.handDealt || !isWsMockEnabled()) return;
+      this.dealHands();
+    },
+
+    serverCardToLocal(card: ServerCard, uid: string) {
+      const colorMap: Record<string, Suit> = {
+        Spade: "S",
+        Heart: "H",
+        Diamond: "D",
+        Club: "C",
+        Joker: "J",
+      };
+      const numberMap: Record<number, Rank> = {
+        1: "A",
+        13: "K",
+        12: "Q",
+        11: "J",
+        10: "10",
+        9: "9",
+        8: "8",
+        7: "7",
+        6: "6",
+        5: "5",
+        4: "4",
+        3: "3",
+        14: "2",
+        15: "BJ",
+        16: "RJ",
+      };
+      const suit = colorMap[card.color] ?? "J";
+      const rank = numberMap[card.number] ?? "2";
+      return {
+        id: `srv-${uid}-${suit}-${rank}-${Math.random().toString(36).slice(2, 8)}`,
+        suit,
+        rank: rank as Rank,
+      } as Card;
+    },
+
+    removeCardsByValue(cards: ServerCard[]) {
+      const pool = [...this.handCards];
+      for (const c of cards) {
+        const suit = this.serverCardToLocal(c, "tmp").suit;
+        const rank = this.serverCardToLocal(c, "tmp").rank;
+        const idx = pool.findIndex((p) => p.suit === suit && p.rank === rank);
+        if (idx >= 0) pool.splice(idx, 1);
+      }
+      this.setHandCards(pool);
+    },
+
+    setHandFromServer(cards: ServerCard[]) {
+      if (!Array.isArray(cards) || cards.length === 0) return;
+      const mapped = (cards || []).map((c, idx) => {
+        const local = this.serverCardToLocal(c, "self");
+        return { ...local, id: `${local.id}-${idx}` };
+      });
+      this.setHandCards(mapped);
+      this.handDealt = true;
+    },
+
+    setTableComp(comp: Array<ServerCard[] | null>) {
+      const mapped: Card[][] = [];
+      for (let i = 0; i < 4; i++) {
+        const group = comp?.[i];
+        if (!group) {
+          mapped[i] = [];
+          continue;
+        }
+        mapped[i] = group.map((c, idx) => {
+          const local = this.serverCardToLocal(c, String(i));
+          return { ...local, id: `${local.id}-${idx}` };
+        });
+      }
+      this.tableComp = mapped;
+    },
+
+    applyGameUpdate(payload: any) {
+      if (typeof payload?.current_player === "number") {
+        this.currentPlayer = payload.current_player;
+      }
+
+      if (typeof payload?.game_state === "boolean" || typeof payload?.started === "boolean") {
+        this.setGameStarted(!!(payload.game_state ?? payload.started));
+      }
+
+      if (payload?.last_play?.cards?.length) {
+        const uid = String(payload.last_play.player ?? "");
+        const cards = (payload.last_play.cards as ServerCard[]).map((c) => this.serverCardToLocal(c, uid));
+        this.setLastPlayedCards(cards);
+        this.setLastPlayedLabelFromPattern(payload.last_play.pattern);
+
+        // 手牌扣减交由后端状态同步，这里不再本地移除，避免与后端顺序/映射不一致
+      } else if (payload?.last_play?.pattern === "PASS") {
+        this.setLastPlayedLabelFromPattern("PASS");
+      }
+
+      if (Array.isArray(payload?.comp)) {
+        this.setTableComp(payload.comp as any);
+      }
+
+      if (Array.isArray(payload.finished_players)) {
+        // 可在此设置胜利等状态（暂不处理）
+      }
+    },
+
     setLevelRank(r: Exclude<Rank, "BJ" | "RJ">) {
       this.levelRank = r;
+    },
+    setGameStarted(started: boolean) {
+      this.gameStarted = started;
+    },
+    setMySeatIndex(seat: number | null) {
+      this.mySeatIndex = seat;
     },
 manualArrangeSelectedToEnd() {
   if (this.selectedIds.length === 0) return;
@@ -144,10 +316,12 @@ restoreArrange() {
   this.roomId = roomId;
   this.lastPlayedCards = [];
   this.manualTailIds = []; 
+  this.currentPlayer = null;
+  this.mySeatIndex = null;
 },
 
     setRoomMeta(players: PlayerBrief[], seatMap: SeatMap) {
-      this.players = players || [];
+      this.players = (players as any as PlayerState[]) || [];
       this.seatMap = seatMap || ({} as SeatMap);
     },
 reconcileManualTail() {
@@ -159,13 +333,18 @@ reconcileManualTail() {
       this.roomId = "";
       this.players = [];
       this.seatMap = {} as SeatMap;
+      this.currentPlayer = null;
       this.arrangeMode = "rank";
       this.lastPlayedCards = [];
       this.lastPlayedLabel = "";
-      this.manualTailIds = []; 
+      this.manualTailIds = [];
       this.handCards = [];
       this.selectedIds = [];
       this.lastSelectedIndex = null;
+      this.gameStarted = false;
+      this.handDealt = false;
+      this.seatHands = {} as Record<keyof SeatMap, Card[]>;
+      this.mySeatIndex = null;
     },
 
     setHandCards(cards: Card[]) {
@@ -186,6 +365,20 @@ reconcileManualTail() {
       const safe = cards || [];
       this.lastPlayedCards = safe;
       this.lastPlayedLabel = safe.length ? detectCombo(safe, this.levelRank).label : "";
+    },
+
+    setLastPlayedLabelFromPattern(pattern?: string) {
+      if (!pattern) return;
+      const map: Record<string, string> = {
+        PAIR: "对子",
+        SINGLE: "单张",
+        TRIPLET: "三条",
+        STRAIGHT: "顺子",
+        BOMB: "炸弹",
+        JOKER_BOMB: "王炸",
+        STRAIGHT_FLUSH: "同花顺",
+      };
+      this.lastPlayedLabel = map[pattern] || pattern;
     },
 
     playSelected() {
